@@ -210,7 +210,7 @@ A grid can loop on any axis, for example with `RegularGrid::new_cartesian_2d(8, 
 
 # Cargo features
 
-*Find the list and description in [ghx_proc_gen/cargo.toml](ghx_proc_gen/Cargo.toml)*
+*Find the list and description in [ghx_proc_gen/Cargo.toml](ghx_proc_gen/Cargo.toml)*
 
 - `models-names` *[default]*: When creating models, you can register a name for them with the `with_name` function. With the feature disabled, the function does nothing. But when enabled, the name of your models will be accessible at runtime (and visible in the debug traces if enabled).
   
@@ -238,13 +238,14 @@ cargo add bevy_ghx_proc_gen
 | `Hex roads`       | Hex2D                  | Unicode           | None   | N/A                  | N/A    |
 | `Bevy-chessboard` | Cartesian2D            | Procedural meshes | Bevy   | ProcGenSimplePlugins | 3D     |
 | `Bevy-hex-roads`  | Hex3D                  | Procedural meshes | Bevy   | ProcGenDebugPlugins  | 3D     |
+| `Hex-island`      | Hex3D                  | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Pillars`         | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Tile-layers`     | Cartesian3D            | .png              | Bevy   | ProcGenDebugPlugins  | 2D     |
 | `Canyon`          | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 
 The Bevy examples with the `ProcGenDebugPlugins` start paused. Press Space to run the generation.
 
-*Examples videos for `unicode-terrain`, `pillars`, `tile-layers` & `canyon` are slowed down in order to see the generation progress*
+*The example videos for `unicode-terrain`, `pillars`, `tile-layers` & `canyon` are slowed down in order to see the generation progress*
 
 </div>
 
@@ -306,6 +307,19 @@ This example generates a network of roads on a 3D hex grid with one layer. It bu
 </details>
 
 <details>
+  <summary>[Bevy] Hex island example</summary>
+
+```sh
+cargo run --example hex-island
+```
+
+This example generates an island on a 3D hex grid with one layer. Each terrain has a socket, and the connections between the sockets put a beach between the land and the sea. The initial cells put the sea on the edge of the map, a mountain in the middle, and some hills around the mountain.
+
+<p align="center"><img alt="An island with beaches, forests and mountains, made of hex tiles" src="docs/assets/hex_island.jpg"></p>
+
+</details>
+
+<details>
   <summary>[Bevy] Pillars example</summary>
 
 ```sh
@@ -352,12 +366,12 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/25cbc758-3f1f-4e61-b6ed-
  - Don't hesitate to define as many sockets as needed. Sockets only exist before the `Rules` are fully created, and are optimized away after.
  - Changing the Cell selection heuristic may drastically change the generated results.
  - On square grids, diagonals constraints are harder and need intermediary models.
- - There are often more than one way to achieve a particular result, and WFC/Model Synthesis shines when combined with other tools & effects. In particular you might find it useful to do some post-processing on the generated results (adding supports, combining models, ...).
+ - There is often more than one way to achieve a particular result, and WFC/Model Synthesis shines when combined with other tools & effects. In particular you might find it useful to do some post-processing on the generated results (adding supports, combining models, ...).
   
 #### Limitations:
 - Generation size can quickly become an issue. For now, when the generator encounters an error (a contradiction between the rules and the state of a cell), the generation restarts from the beginning. 
   
-  There are some ways to lessen this problem, such as backtracking during the generation and/or modifying in parts. See [Model Synthesis and Modifying in Blocks](https://www.boristhebrave.com/2021/10/26/model-synthesis-and-modifying-in-blocks/) by BorisTheBrave or [Ph.D. Dissertation, University of North Carolina at Chapel Hill, 2009](https://paulmerrell.org/wp-content/uploads/2021/06/thesis.pdf) by P.Merell.
+  There are some ways to lessen this problem, such as backtracking during the generation and/or modifying in parts. See [Model Synthesis and Modifying in Blocks](https://www.boristhebrave.com/2021/10/26/model-synthesis-and-modifying-in-blocks/) by BorisTheBrave or [Ph.D. Dissertation, University of North Carolina at Chapel Hill, 2009](https://paulmerrell.org/wp-content/uploads/2021/06/thesis.pdf) by P. Merrell.
 
 #### Why "ghx" ?
 - It serves as a namespace to avoid picking cargo names such as `proc_gen` or `bevy_proc_gen`
@@ -365,7 +379,7 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/25cbc758-3f1f-4e61-b6ed-
 # Credits
 
 Thanks to:
-- Paul Merrel for the [Model Synthesis](https://paulmerrell.org/model-synthesis/) algorithm & implementation
+- Paul Merrell for the [Model Synthesis](https://paulmerrell.org/model-synthesis/) algorithm & implementation
 - Maxim Gumin for the [Wave Function Collapse](https://github.com/mxgmn/WaveFunctionCollapse) algorithm & implementation
 - BorisTheBrave for his C# library [DeBroglie](https://github.com/BorisTheBrave/DeBroglie) and the article series on his [website](https://www.boristhebrave.com/)
 
@@ -384,5 +398,6 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Assets
 
-- Assets of the [`pillars`](bevy_examples/assets/pillars) and [`canyon`](bevy_examples/assets/canyon) examples were made for these examples by Gilles Henaux, and are availabe under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- Assets of the [`hex-island`](bevy_examples/assets/hex_island) example were made for this example by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Blender script that makes them, [make_models.py](bevy_examples/assets/hex_island/make_models.py), has the licenses of the code
+- Assets of the [`pillars`](bevy_examples/assets/pillars) and [`canyon`](bevy_examples/assets/canyon) examples were made for these examples by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 - Assets in the [`tile-layers`](bevy_examples/assets/tile_layers) example are "16x16 Game Assets" by George Bailey available on [OpenGameArt](https://opengameart.org/content/16x16-game-assets) under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)

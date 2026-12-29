@@ -71,3 +71,7 @@ path = "canyon/canyon.rs"
 [[example]]
 name = "bevy-hex-roads"
 path = "hex-roads/hex-roads.rs"
+
+[[example]]
+name = "hex-island"
+path = "hex-island/hex-island.rs"

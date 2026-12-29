@@ -192,7 +192,7 @@ models_assets.add_asset(model, asset);
 
 #### bevy-examples
 
-- Added the example `bevy-hex-roads`
+- Added the examples `bevy-hex-roads` and `hex-island`
 
 ## Version 0.10.0 (2026-10-13)
 
