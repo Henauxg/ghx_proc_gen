@@ -235,7 +235,6 @@ cargo add bevy_ghx_proc_gen
 | ----------------- | ---------------------- | ----------------- | ------ | -------------------- | ------ |
 | `Chessboard`      | Cartesian2D            | Unicode           | None   | N/A                  | N/A    |
 | `Unicode terrain` | Cartesian2D            | Unicode           | None   | N/A                  | N/A    |
-| `Hex roads`       | Hex2D                  | Unicode           | None   | N/A                  | N/A    |
 | `Bevy-chessboard` | Cartesian2D            | Procedural meshes | Bevy   | ProcGenSimplePlugins | 3D     |
 | `Hex-island`      | Hex3D                  | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Pillars`         | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
@@ -271,17 +270,6 @@ cargo run --example unicode-terrain
 Simple standalone example which generates a top-down 2d terrain and displays it in the terminal with unicode characters.
 
 https://github.com/Henauxg/ghx_proc_gen/assets/19689618/6a1108af-e078-4b27-bae1-65c793ef99c1
-
-</details>
-
-<details>
-  <summary>[Command-line] Hex roads example</summary>
-
-```sh
-cargo run --example hex-roads
-```
-
-Simple standalone example which generates roads on a hex grid and displays them in the terminal with unicode characters.
 
 </details>
 

@@ -14,7 +14,6 @@ This version generates hex grids, in 2D and 3D. It renames many items, without d
 ##### Added
 
 - Hex grids: `RulesBuilder::new_hex_2d` and `RulesBuilder::new_hex_3d`, with `SocketsHex2D` and `SocketsHex3D`
-- The example `hex-roads`
 - `CellSetError::OutsideGrid`, for a position outside the grid
 - `GeneratorBuilderError::InvalidGridShape`, for an initial grid that has the right number of cells but not the same size on each axis. Its models were given to the wrong cells before
 - `RulesBuilderError::InvalidRotation`, for a connection with a rotation that the coordinate system does not have
@@ -132,6 +131,8 @@ generator.set_and_propagate(cell, model, Persistence::EveryGeneration)?;
 - With `skip_void_cells`, a step could stop on a model with an empty list of assets.
 - The key that selects the next grid panicked if there was no grid.
 - The information about a cell could come from another grid, and did not change when another cell got its model.
+- The information about the cell of a cursor, in the panel or next to the cursor, could appear one frame too late.
+- The information next to a cursor stayed on the screen when its cell was behind the camera, or when the plugin could no longer choose a camera.
 - With two cameras, the information next to the cursors used the camera without `GridCursorsOverlayCamera`.
 - The crate did not compile without the feature `debug-plugin`, unless `reflect` was on. It did not compile either with `debug-plugin` but without `picking`.
 
@@ -184,7 +185,11 @@ models_assets.add_asset(model, asset);
 - `GenerationControl::need_reinit` contains the entities of the generators that start again, instead of a `bool`.
 - `spawn_marker_and_create_cursor` takes the grid instead of a position, and returns `None` for a cell outside the grid.
 - `update_painting_state` has a type parameter for the coordinate system.
-- If you add the systems of the debug plugin yourself, `step_by_step_timed_update` also needs `tick_step_timer`, and `switch_generation_selection_from_keybinds` also needs `mark_generations`.
+- If you add the systems of the debug plugin yourself:
+  - `step_by_step_timed_update` also needs `tick_step_timer`, and `switch_generation_selection_from_keybinds` also needs `mark_generations`.
+  - Run `update_cursors_overlays` in `PostUpdate` instead of `Update`, after `TransformSystems::Propagate` and before `UiSystems::Content`.
+  - Run `update_selection_cursor_panel_text` and `update_over_cursor_panel_text` in `PostUpdate`, before `UiSystems::Content`.
+  - Run `update_cursors_info_on_cursors_changes` after `dequeue_generation_updates` and `picking_update_cursors_position`.
 - `CellsSpawner`, `TargetedCell`, `CursorInfo`, `CursorOverlay`, `CursorKeyboardMovement`, `ActiveCursorTargets` and `StepByStepTimed` are `non_exhaustive`, so another crate cannot build them with their fields. Use `CellsSpawner::new` and `StepByStepTimed::new`.
 - `OVER_CURSOR_SECTION_INDEX` is 1 and `SELECTION_CURSOR_SECTION_INDEX` is 2.
 - The systems that do not depend on the grid no longer have a type parameter for the coordinate system.

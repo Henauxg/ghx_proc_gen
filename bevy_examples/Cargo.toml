@@ -47,11 +47,9 @@ bevy = { version = "0.20", default-features = false, features = [
 
 	# Platform-specific:
 	"wayland", # (Linux) Support Wayland windowing system
-
-	# Development/Debug features:
-	"dynamic_linking", # Dynamic linking for faster compile-times
 ] }
 
+# Cargo only runs the tests in an example if it has `test = true`.
 [[example]]
 name = "bevy-chessboard"
 path = "chessboard/chessboard.rs"
@@ -71,3 +69,4 @@ path = "canyon/canyon.rs"
 [[example]]
 name = "hex-island"
 path = "hex-island/hex-island.rs"
+test = true

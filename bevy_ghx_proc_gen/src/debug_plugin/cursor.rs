@@ -27,8 +27,9 @@ use bevy::picking::Pickable;
 use bevy::text::{LineBreak, TextColor, TextFont, TextLayout, TextSpan};
 use bevy::time::{Time, Timer, TimerMode};
 use bevy::transform::components::GlobalTransform;
+use bevy::transform::TransformSystems;
 use bevy::ui::widget::{Text, TextUiWriter};
-use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
+use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, UiSystems, Val};
 use bevy::utils::default;
 use bevy_ghx_grid::debug_plugin::markers::{self, GridMarker, MarkerDespawnEvent};
 use ghx_proc_gen::generator::{Generator, ModelVariations};
@@ -40,7 +41,7 @@ use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 use crate::events::{CellsGeneratedEvent, GenerationResetEvent};
 use crate::named_observer::add_named_observer;
 
-use super::generation::ActiveGeneration;
+use super::generation::{dequeue_generation_updates, ActiveGeneration};
 use super::plugin::{CursorUiMode, GridCursorsUiSettings, ProcGenKeyBindings};
 
 /// Adds what the cursors on the grids of every coordinate system share.
@@ -72,12 +73,20 @@ pub(super) fn add_shared_systems(app: &mut App, ui_mode: CursorUiMode) {
         CursorUiMode::Panel => {
             app.init_resource::<GridCursorsUiSettings>()
                 .add_systems(Startup, setup_cursors_panel)
-                .add_systems(PostUpdate, update_selection_cursor_panel_text);
+                .add_systems(
+                    PostUpdate,
+                    update_selection_cursor_panel_text.before(UiSystems::Content),
+                );
         }
         CursorUiMode::Overlay => {
             app.init_resource::<GridCursorsUiSettings>()
                 .add_systems(Startup, setup_cursors_overlays)
-                .add_systems(Update, update_cursors_overlays);
+                .add_systems(
+                    PostUpdate,
+                    update_cursors_overlays
+                        .after(TransformSystems::Propagate)
+                        .before(UiSystems::Content),
+                );
         }
     }
 }
@@ -93,7 +102,11 @@ pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
             move_selection::<C>.after(read_cursor_move_from_keybinds),
         ),
     )
-    .add_systems(Update, update_cursors_info_on_cursors_changes::<C>);
+    .add_systems(
+        Update,
+        // A generation that starts again clears the cursor under the mouse.
+        update_cursors_info_on_cursors_changes::<C>.after(dequeue_generation_updates::<C>),
+    );
     add_named_observer!(update_cursors_info_on_generation_reset::<C>, app);
     add_named_observer!(update_cursors_info_on_generated_cells::<C>, app);
 }
@@ -381,6 +394,9 @@ pub fn setup_cursor<B: CursorBehavior>(
 }
 
 /// Updates the [`CursorInfo`] of each cursor that points at another cell.
+///
+/// If you add this system yourself, run it after [`dequeue_generation_updates`] and after the
+/// systems that move the cursors.
 pub fn update_cursors_info_on_cursors_changes<C: CoordinateSystem>(
     mut moved_cursors: Query<(&mut CursorInfo, &Cursor), Changed<Cursor>>,
     generators: Query<&Generator<C, RegularGrid<C>>>,
@@ -432,6 +448,9 @@ fn update_cursors_info_on_grid<C: CoordinateSystem>(
 }
 
 /// Shows the information about the selected cell in the panel.
+///
+/// If you add this system yourself, run it in [`PostUpdate`] before [`UiSystems::Content`], so that
+/// the text appears in the same frame.
 pub fn update_selection_cursor_panel_text(
     writer: TextUiWriter,
     cursors_panel_text: Query<Entity, With<CursorsPanelText>>,
@@ -748,6 +767,10 @@ pub fn cursor_info_to_string(cursor: &TargetedCell, cursor_info: &CursorInfo) ->
 }
 
 /// Shows the information next to each cursor.
+///
+/// If you add this system yourself, run it in [`PostUpdate`], after [`TransformSystems::Propagate`]
+/// and before [`UiSystems::Content`]. Before the first one, the marker of a new cursor has no
+/// position yet. After the second one, the text only appears in the next frame.
 pub fn update_cursors_overlays(
     #[cfg(feature = "log")] mut has_warned: Local<bool>,
     mut commands: Commands,
@@ -767,6 +790,9 @@ pub fn update_cursors_overlays(
             warn!("The information next to the cursors needs exactly one camera, or one with the component `GridCursorsOverlayCamera`. You can also change the `CursorUiMode`.");
             *has_warned = true;
         }
+        for (overlay_entity, _) in &cursor_overlays {
+            commands.entity(overlay_entity).insert(Text::default());
+        }
         return;
     };
 
@@ -784,6 +810,8 @@ pub fn update_cursors_overlays(
         };
         let marker_position = marker_transform.translation();
         let Ok(on_screen) = camera.world_to_viewport(camera_transform, marker_position) else {
+            // The cell is behind the camera, for example.
+            commands.entity(overlay_entity).insert(Text::default());
             continue;
         };
         commands.entity(overlay_entity).insert((

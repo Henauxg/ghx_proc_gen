@@ -2,41 +2,50 @@
 #![cfg(test)]
 #![cfg(all(feature = "debug-plugin", feature = "egui-edit"))]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use bevy::app::{App, Plugins, PostUpdate, PreUpdate};
 use bevy::asset::{Assets, Handle};
+use bevy::camera::{Camera, ComputedCameraValues, RenderTargetInfo};
 use bevy::color::Color;
+use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
 use bevy::ecs::message::Messages;
 use bevy::ecs::query::With;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Query, ResMut};
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
 use bevy::input::touch::{self, TouchInput, TouchPhase, Touches};
 use bevy::input::ButtonInput;
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Mat4, UVec2, Vec2, Vec3};
 use bevy::mesh::{Mesh, Mesh3d, VertexAttributeValues};
 use bevy::pbr::StandardMaterial;
 use bevy::sprite::Sprite;
 use bevy::text::{TextIterScratch, TextSpan};
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use bevy::transform::components::Transform;
+use bevy::transform::{TransformPlugin, TransformSystems};
 use bevy::ui::widget::Text;
-use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::{GridMarker, MarkerDespawnEvent};
+use bevy::ui::UiSystems;
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::{
+    self, GridMarker, MarkerDespawnEvent,
+};
 use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::view::{
     DebugGridView, DebugGridView2dBundle, DebugGridView3dBundle,
 };
 use bevy_ghx_proc_gen::debug_plugin::cursor::{
-    Cursor, CursorInfo, CursorKeyboardMovementSettings, CursorsPanelText, SelectCursor,
+    Cursor, CursorInfo, CursorKeyboardMovementSettings, CursorOverlay, CursorsPanelText,
+    SelectCursor,
 };
 use bevy_ghx_proc_gen::debug_plugin::egui_editor::{self, EditorContext, ModelBrush};
 use bevy_ghx_proc_gen::debug_plugin::generation::{
     ActiveGeneration, GenerationControl, GenerationControlStatus, GenerationViewMode,
 };
 use bevy_ghx_proc_gen::debug_plugin::picking::{
-    CellOutMessage, CellOverMessage, CellSelectedMessage,
+    CellOutMessage, CellOverMessage, CellSelectedMessage, OverCursor,
 };
 use bevy_ghx_proc_gen::debug_plugin::{CursorUiMode, DebugPluginConfig, ProcGenDebugRunnerPlugin};
 use bevy_ghx_proc_gen::proc_gen::generator::builder::GeneratorBuilder;
@@ -78,9 +87,34 @@ fn new_app<C: CoordinateSystem>(generation_view_mode: GenerationViewMode) -> App
     new_app_with(debug_plugin::<C>(generation_view_mode))
 }
 
+/// The texts of the user interface when Bevy prepares their layout. A text that changes later only
+/// appears in the next frame.
+#[derive(Resource, Default)]
+struct TextsForLayout(HashMap<Entity, String>);
+
+fn read_texts(
+    mut texts: ResMut<TextsForLayout>,
+    roots: Query<(Entity, &Text, Option<&Children>)>,
+    spans: Query<&TextSpan>,
+) {
+    texts.0.clear();
+    for (entity, text, children) in &roots {
+        let mut full_text = text.0.clone();
+        for span in spans.iter_many(children.into_iter().flatten()) {
+            full_text.push_str(&span.unwrap().0);
+        }
+        texts.0.insert(entity, full_text);
+    }
+}
+
 fn new_app_with<M>(debug_plugins: impl Plugins<M>) -> App {
+    use bevy::ecs::schedule::IntoScheduleConfigs;
+
     let mut app = App::new();
-    app.add_plugins((TimePlugin, debug_plugins))
+    // Without an explicit order, Bevy tends to run first what it gets first.
+    app.init_resource::<TextsForLayout>()
+        .add_systems(PostUpdate, read_texts.in_set(UiSystems::Content))
+        .add_plugins((TimePlugin, debug_plugins))
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
@@ -404,6 +438,99 @@ fn without_a_selection_the_keyboard_selects_a_cell_of_the_active_grid() {
     }
 }
 
+/// Returns a camera above the grid, with the values that a window would give it.
+fn camera_above() -> (Camera, Transform) {
+    let computed = ComputedCameraValues {
+        // It shows 40 units in each direction, without perspective.
+        clip_from_view: Mat4::from_scale(Vec3::new(0.05, 0.05, -0.05)),
+        target_info: Some(RenderTargetInfo {
+            physical_size: UVec2::splat(400),
+            scale_factor: 1.0,
+        }),
+        ..Default::default()
+    };
+    let camera = Camera {
+        computed,
+        ..Default::default()
+    };
+    let transform = Transform::from_xyz(0.0, 10.0, 0.0).looking_at(Vec3::ZERO, Vec3::Z);
+    (camera, transform)
+}
+
+#[test]
+fn the_overlays_follow_their_cursors_in_the_same_frame() {
+    use bevy::ecs::schedule::IntoScheduleConfigs;
+
+    fn overlay_of<T: Component>(app: &mut App) -> String {
+        let world = app.world_mut();
+        let mut cursors = world.query_filtered::<Entity, With<T>>();
+        let cursor = cursors.single(world).unwrap();
+        let mut overlays = world.query::<(Entity, &CursorOverlay)>();
+        let mut overlays = overlays.iter(world);
+        let (entity, _) = overlays
+            .find(|(_, overlay)| overlay.cursor_entity == cursor)
+            .unwrap();
+        let texts = &world.resource::<TextsForLayout>().0;
+        texts.get(&entity).cloned().unwrap_or_default()
+    }
+
+    let mut app = new_app_with(ProcGenDebugRunnerPlugin::<Hex3D> {
+        config: DebugPluginConfig {
+            generation_view_mode: GenerationViewMode::Final,
+            cursor_ui_mode: CursorUiMode::Overlay,
+        },
+        ..Default::default()
+    });
+    app.add_plugins(TransformPlugin).add_systems(
+        PostUpdate,
+        markers::insert_transform_on_new_markers::<Hex3D>.before(TransformSystems::Propagate),
+    );
+    app.world_mut().spawn(camera_above());
+    let grid = add_hex_3d(&mut app, &RegularGrid::new_hex_3d(3, 1, 3));
+    app.world_mut()
+        .entity_mut(grid)
+        .insert(Transform::default());
+
+    // This selects the first cell, which the targets need.
+    frame(&mut app, &[], &[KeyCode::Tab]);
+    for index in 1..9 {
+        // Each change of the selected cell replaces the targets.
+        frame(&mut app, &[KeyCode::KeyY], &[]);
+        let target = target_on(&mut app, index);
+        app.world_mut().write_message(CellOverMessage(target));
+        app.world_mut().write_message(CellSelectedMessage(target));
+        frame(&mut app, &[KeyCode::KeyY], &[]);
+        for text in [
+            overlay_of::<OverCursor>(&mut app),
+            overlay_of::<SelectCursor>(&mut app),
+        ] {
+            let has_cell = text.contains(&format!("index: {index}}}"));
+            // This is what the text says before it gets the information of the generator.
+            let has_information = !text.contains("No models possible");
+            assert!(has_cell && has_information, "cell {index}: {text:?}");
+        }
+    }
+
+    // The camera now points away from the grid.
+    let world = app.world_mut();
+    let mut cameras = world.query_filtered::<&mut Transform, With<Camera>>();
+    let mut camera = cameras.single_mut(world).unwrap();
+    camera.look_to(Vec3::Y, Vec3::Z);
+    frame(&mut app, &[KeyCode::KeyY], &[]);
+    assert_eq!(overlay_of::<SelectCursor>(&mut app), "");
+
+    let world = app.world_mut();
+    let mut camera = world.query_filtered::<&mut Transform, With<Camera>>();
+    let mut camera = camera.single_mut(world).unwrap();
+    *camera = camera_above().1;
+    frame(&mut app, &[KeyCode::KeyY], &[]);
+    assert_ne!(overlay_of::<SelectCursor>(&mut app), "");
+    // With two cameras, the plugin does not know which one to use.
+    app.world_mut().spawn(camera_above());
+    frame(&mut app, &[KeyCode::KeyY], &[]);
+    assert_eq!(overlay_of::<SelectCursor>(&mut app), "");
+}
+
 #[test]
 fn the_panel_shows_the_selected_cell_and_the_cell_under_the_mouse() {
     let mut app = new_app_with(ProcGenDebugRunnerPlugin::<Hex3D> {
@@ -416,13 +543,10 @@ fn the_panel_shows_the_selected_cell_and_the_cell_under_the_mouse() {
     let entity = add_hex_3d(&mut app, &RegularGrid::new_hex_3d(2, 1, 2));
     let lines = |app: &mut App| {
         let world = app.world_mut();
-        let mut panels = world.query_filtered::<(&Text, &Children), With<CursorsPanelText>>();
-        let (text, sections) = panels.single(world).unwrap();
-        let mut texts = text.0.clone();
-        for &section in sections {
-            texts.push_str(&world.get::<TextSpan>(section).unwrap().0);
-        }
-        texts.lines().map(str::to_owned).collect::<Vec<String>>()
+        let mut panels = world.query_filtered::<Entity, With<CursorsPanelText>>();
+        let panel = panels.single(world).unwrap();
+        let text = &world.resource::<TextsForLayout>().0[&panel];
+        text.lines().map(str::to_owned).collect::<Vec<String>>()
     };
     assert_eq!(lines(&mut app), [""; 0]);
 

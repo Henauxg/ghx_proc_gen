@@ -30,6 +30,7 @@ use bevy::prelude::{Deref, DerefMut};
 use bevy::sprite::Sprite;
 use bevy::transform::components::Transform;
 use bevy::ui::widget::TextUiWriter;
+use bevy::ui::UiSystems;
 use bevy::utils::default;
 use bevy_ghx_grid::debug_plugin::markers::MarkerDespawnEvent;
 use bevy_ghx_grid::debug_plugin::view::{DebugGridView, DebugGridView2d, DebugGridView3d};
@@ -72,7 +73,10 @@ pub(super) fn add_shared_systems(app: &mut App, cursor_ui_mode: CursorUiMode) {
     add_named_observer!(update_over_cursor_on_generation_reset, app);
 
     if cursor_ui_mode == CursorUiMode::Panel {
-        app.add_systems(PostUpdate, update_over_cursor_panel_text);
+        app.add_systems(
+            PostUpdate,
+            update_over_cursor_panel_text.before(UiSystems::Content),
+        );
     }
 }
 
@@ -100,7 +104,9 @@ pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
                 >,
             )
                 .chain()
-                .after(picking_remove_previous_over_cursor),
+                .after(picking_remove_previous_over_cursor)
+                // Otherwise, the user interface can show a cell one frame too late.
+                .before(cursor::update_cursors_info_on_cursors_changes::<C>),
         ),
     );
 }
@@ -190,6 +196,9 @@ fn retransmit_event<E: EntityEvent + Clone + Debug, M: Message + From<Entity>>(
 }
 
 /// Shows the information about the cell under the mouse in the panel.
+///
+/// If you add this system yourself, run it in [`PostUpdate`] before [`UiSystems::Content`], so that
+/// the text appears in the same frame.
 pub fn update_over_cursor_panel_text(
     writer: TextUiWriter,
     cursors_panel_text: Query<Entity, With<CursorsPanelText>>,
@@ -227,6 +236,9 @@ pub fn update_over_cursor_on_generation_reset(
 }
 
 /// Moves a cursor to the cell of the last message.
+///
+/// If you add this system yourself, run it before
+/// [`update_cursors_info_on_cursors_changes`](cursor::update_cursors_info_on_cursors_changes).
 pub fn picking_update_cursors_position<
     C: CoordinateSystem,
     S: CursorMarkerSettings,

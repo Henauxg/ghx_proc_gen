@@ -17,7 +17,3 @@ path = "chessboard.rs"
 [[example]]
 name = "unicode-terrain"
 path = "unicode-terrain.rs"
-
-[[example]]
-name = "hex-roads"
-path = "hex-roads.rs"

@@ -68,5 +68,12 @@ bevy_egui = { version = "0.43", optional = true, default-features = false, featu
     "render",
 ] }
 
+[dev-dependencies]
+# The tests run the systems on several threads, as an app does. This can reveal
+# two systems that need an explicit order.
+bevy = { version = "0.20", default-features = false, features = [
+    "multi_threaded",
+] }
+
 [lints.rust]
 missing_docs = "deny"
