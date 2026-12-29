@@ -11,7 +11,7 @@ use ghx_grid::grid::{CellRef, Grid, GridIndex};
 use ghx_grid::grid_data::GridData;
 use ghx_grid::rotation::GridRotation;
 
-use super::builder::{GeneratorBuilder, GeneratorSettings, Unset};
+use super::builder::GeneratorSettings;
 use super::model::{ModelIndex, ModelInstance};
 use super::observer::GenerationUpdate;
 use super::rotation;
@@ -57,7 +57,7 @@ pub enum Persistence {
     /// Until the generator starts again.
     CurrentGeneration,
     /// In the current generation and in each next one, like an
-    /// [initial cell](GeneratorBuilder::with_initial_cells).
+    /// [initial cell](super::builder::GeneratorBuilder::with_initial_cells).
     EveryGeneration,
 }
 
@@ -81,8 +81,8 @@ pub struct GenerationInfo {
 
 /// Fills a grid with models that follow [`Rules`].
 ///
-/// Create it with a [`GeneratorBuilder`]. Then generate the whole grid at once with
-/// [`generate_grid`](Self::generate_grid), or cell by cell with
+/// Create it with a [`GeneratorBuilder`](super::builder::GeneratorBuilder). Then generate the whole
+/// grid at once with [`generate_grid`](Self::generate_grid), or cell by cell with
 /// [`select_and_propagate`](Self::select_and_propagate).
 ///
 /// After each choice, the generator removes the models that do not fit any more on the other cells.
@@ -97,12 +97,6 @@ pub struct Generator<C: CoordinateSystem, G: Grid<C>> {
 }
 
 impl<C: CoordinateSystem, G: Grid<C>> Generator<C, G> {
-    /// Returns a new builder, like [`GeneratorBuilder::new`].
-    #[must_use]
-    pub fn builder() -> GeneratorBuilder<Unset, Unset> {
-        GeneratorBuilder::new()
-    }
-
     pub(super) fn try_new(
         rules: Arc<Rules<C>>,
         grid: G,

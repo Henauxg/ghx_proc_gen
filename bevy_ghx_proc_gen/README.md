@@ -2,7 +2,7 @@
 
 # Bevy Ghx Proc(edural) Gen(eneration)
 
-[![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://github.com/bevyengine/bevy/blob/main/docs/plugins_guidelines.md#main-branch-tracking)
+[![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://bevy.org/learn/quick-start/plugin-development/#main-branch-tracking)
 [![bevy_ghx_proc_gen on crates.io](https://img.shields.io/crates/v/bevy_ghx_proc_gen)](https://crates.io/crates/bevy_ghx_proc_gen)
 [![bevy_ghx_proc_gen on docs.io](https://docs.rs/bevy_ghx_proc_gen/badge.svg)](https://docs.rs/bevy_ghx_proc_gen)
 
@@ -122,6 +122,8 @@ Compatibility with Bevy versions:
 | 0.4          | 0.4               | 0.14 |
 | 0.2-0.3      | 0.2-0.3           | 0.13 |
 | 0.1          | 0.1               | 0.12 |
+
+The [changelog](https://github.com/Henauxg/ghx_proc_gen/blob/main/CHANGELOG.md) lists the changes of each version, and how to update from the previous one.
 
 # License
 

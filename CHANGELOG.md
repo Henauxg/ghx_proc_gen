@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.11.0 (unreleased)
+## Version 0.11.0 (2026-12-29)
 
 This version generates hex grids, in 2D and 3D. It renames many items, without deprecated aliases. With the same seed, a square grid gets the same models as in version 0.10, except where a fix below changes the result.
 
@@ -56,6 +56,7 @@ This version generates hex grids, in 2D and 3D. It renames many items, without d
 | 0.10 | Use instead |
 | --- | --- |
 | `NodeIndex` | `ghx_grid::grid::GridIndex` |
+| `Generator::builder` | `GeneratorBuilder::new` |
 | `ModelRotation` | `CartesianRotation` or `HexRotation` in the models and the rules, and `GridRotation` in the results |
 | `ALL_MODEL_ROTATIONS` | `CartesianRotation::ALL`, with the trait `Rotation` |
 | `ModelRotation::value`, and `Display` for `ModelRotation` | `rad().to_degrees().round()` |

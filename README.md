@@ -29,6 +29,8 @@ Although it can be applied to do texture synthesis (mainly with bitmaps), `ghx_p
 cargo add ghx_proc_gen
 ```
 
+The [changelog](https://github.com/Henauxg/ghx_proc_gen/blob/main/CHANGELOG.md) lists the changes of each version, and how to update from the previous one.
+
 The building pieces of a generation are called `Models`, and adjacency constraints are defined with `Sockets`. Every model has **one or more** sockets on each of its sides.
 
 Connections are defined between sockets. Two models can be neighbours if the sockets on the sides that touch each other are connected.
@@ -90,7 +92,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 ```
 
 <p align="center">
-  <img alt="chess_board_pattern" src="docs/assets/chess_board_pattern.png">
+  <img alt="chess_board_pattern" src="https://github.com/Henauxg/ghx_proc_gen/raw/main/docs/assets/chess_board_pattern.png">
 </p>
 
 For more information, check out the main [crate documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen) or all the [examples](#examples).
@@ -118,7 +120,7 @@ On a hex grid, the fields `side0` to `side5` are the sockets around the cell. `s
 A model can be allowed to turn. The rules then create a variation of the model for each of its rotations, and turn its sockets.
 
 Let's take this rope-bridge model as an example:
-<p align="center"><img alt="bridge" src="docs/assets/bridge.png"></p>
+<p align="center"><img alt="bridge" src="https://github.com/Henauxg/ghx_proc_gen/raw/main/docs/assets/bridge.png"></p>
 
 ```rust
 use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian3D};
@@ -162,7 +164,7 @@ As seen in the quickstart, socket connections are declared with a `SocketCollect
 
 If a model turns, its sockets that are **on** the rotation axis turn too. Connect them with `add_rotated_connection` or `add_constrained_rotated_connection`.
 
-<p align="center"><img alt="socket_compatibility" src="docs/assets/socket_compatibility.png"></p>
+<p align="center"><img alt="socket_compatibility" src="https://github.com/Henauxg/ghx_proc_gen/raw/main/docs/assets/socket_compatibility.png"></p>
 
 Rotating model **2** in the above figure causes its top socket (here `B`) to be different. The example below connects `B` to another `B` only if their **relative** rotation is 0°.
 
@@ -210,7 +212,7 @@ A grid can loop on any axis, for example with `RegularGrid::new_cartesian_2d(8, 
 
 # Cargo features
 
-*Find the list and description in [ghx_proc_gen/Cargo.toml](ghx_proc_gen/Cargo.toml)*
+*Find the list and description in [ghx_proc_gen/Cargo.toml](https://github.com/Henauxg/ghx_proc_gen/blob/main/ghx_proc_gen/Cargo.toml)*
 
 - `models-names` *[default]*: When creating models, you can register a name for them with the `with_name` function. With the feature disabled, the function does nothing. But when enabled, the name of your models will be accessible at runtime (and visible in the debug traces if enabled).
   
@@ -223,7 +225,7 @@ A grid can loop on any axis, for example with `RegularGrid::new_cartesian_2d(8, 
 
 # For Bevy users
 
-See the [`bevy_ghx_proc_gen`](bevy_ghx_proc_gen/README.md) crate which uses and exposes `ghx_proc_gen`, as well as additional plugins and utilities dedicated to Bevy.
+See the [`bevy_ghx_proc_gen`](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_ghx_proc_gen/README.md) crate which uses and exposes `ghx_proc_gen`, as well as additional plugins and utilities dedicated to Bevy.
 ```sh
 cargo add bevy_ghx_proc_gen
 ```
@@ -254,7 +256,7 @@ In `hex-island`, `pillars` and `canyon`, move the camera with W, A, S and D, go 
   <summary>[Command-line] Chessboard example</summary>
 
 ```sh
-cargo run --example chessboard
+cargo run -p examples --example chessboard
 ```
 Simple standalone example, the same as in the [quickstart](#quickstart) section.
 
@@ -264,7 +266,7 @@ Simple standalone example, the same as in the [quickstart](#quickstart) section.
   <summary>[Command-line] Unicode terrain example</summary>
 
 ```sh
-cargo run --example unicode-terrain
+cargo run -p examples --example unicode-terrain
 ```
 
 Simple standalone example which generates a top-down 2d terrain and displays it in the terminal with unicode characters.
@@ -280,7 +282,7 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/6a1108af-e078-4b27-bae1-
 cargo run --example bevy-chessboard
 ```
 
-Simplest Bevy example, the same as in the [bevy quickstart](bevy_ghx_proc_gen/README.md#bevy-quickstart) section.
+Simplest Bevy example, the same as in the [bevy quickstart](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_ghx_proc_gen/README.md#bevy-quickstart) section.
 
 </details>
 
@@ -295,7 +297,7 @@ This example generates islands on a 3D hex grid with one layer. Each terrain has
 
 The tiles fall from the sky. Some models have a second asset that moves on its own, such as a boat or the sails of a mill.
 
-<p align="center"><img alt="Islands with beaches, forests and mountains, made of hex tiles" src="docs/assets/hex_island.jpg"></p>
+<p align="center"><img alt="Islands with beaches, forests and mountains, made of hex tiles" src="https://github.com/Henauxg/ghx_proc_gen/raw/main/docs/assets/hex_island.jpg"></p>
 
 </details>
 
@@ -369,8 +371,8 @@ Thanks to:
 
 ghx-proc-gen is free and open source. All code in this repository is dual-licensed under either:
 
-* MIT License ([LICENSE-MIT](LICENSE-MIT) or [http://opensource.org/licenses/MIT](http://opensource.org/licenses/MIT))
-* Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0))
+* MIT License ([LICENSE-MIT](https://github.com/Henauxg/ghx_proc_gen/blob/main/LICENSE-MIT) or [http://opensource.org/licenses/MIT](http://opensource.org/licenses/MIT))
+* Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/Henauxg/ghx_proc_gen/blob/main/LICENSE-APACHE) or [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0))
 
 at your option.
 
@@ -378,6 +380,6 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ### Assets
 
-- Assets of the [`hex-island`](bevy_examples/assets/hex_island) example were made for this example by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Blender script that makes them, [make_models.py](bevy_examples/assets/hex_island/make_models.py), has the licenses of the code
-- Assets of the [`pillars`](bevy_examples/assets/pillars) and [`canyon`](bevy_examples/assets/canyon) examples were made for these examples by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-- Assets in the [`tile-layers`](bevy_examples/assets/tile_layers) example are "16x16 Game Assets" by George Bailey available on [OpenGameArt](https://opengameart.org/content/16x16-game-assets) under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Assets of the [`hex-island`](https://github.com/Henauxg/ghx_proc_gen/tree/main/bevy_examples/assets/hex_island) example were made for this example by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Blender script that makes them, [make_models.py](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_examples/assets/hex_island/make_models.py), has the licenses of the code
+- Assets of the [`pillars`](https://github.com/Henauxg/ghx_proc_gen/tree/main/bevy_examples/assets/pillars) and [`canyon`](https://github.com/Henauxg/ghx_proc_gen/tree/main/bevy_examples/assets/canyon) examples were made for these examples by Gilles Henaux, and are available under [CC-BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- Assets in the [`tile-layers`](https://github.com/Henauxg/ghx_proc_gen/tree/main/bevy_examples/assets/tile_layers) example are "16x16 Game Assets" by George Bailey available on [OpenGameArt](https://opengameart.org/content/16x16-game-assets) under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/)
