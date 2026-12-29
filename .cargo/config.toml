@@ -1,0 +1,5 @@
+include = [
+    { path = "../docs/standards/rust/cargo_config.toml", optional = true },
+    # Settings for one computer, such as a `[patch.crates-io]` that builds against local crates.
+    { path = "local.toml", optional = true },
+]

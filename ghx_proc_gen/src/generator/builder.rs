@@ -1,300 +1,277 @@
-use std::{marker::PhantomData, sync::Arc};
+//! The builder of a [`Generator`].
 
-use ghx_grid::{
-    coordinate_system::CoordinateSystem,
-    grid::{Grid, GridData, NodeRef},
-};
+use std::sync::Arc;
 
-use crate::{GeneratorBuilderError, NodeIndex};
+use crossbeam_channel::Sender;
+use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::grid::{CellRef, Grid, GridIndex};
+use ghx_grid::grid_data::GridData;
 
-use super::{
-    model::ModelVariantIndex,
-    node_heuristic::NodeSelectionHeuristic,
-    observer::{GenerationUpdate, QueuedObserver, QueuedStatefulObserver},
-    rules::{ModelVariantRef, Rules},
-    Collector, GeneratedNode, Generator, ModelSelectionHeuristic, RngMode,
-};
+use super::cell_heuristic::CellSelectionHeuristic;
+use super::model::ModelVariantIndex;
+use super::observer::{GenerationUpdate, QueuedObserver, QueuedStatefulObserver};
+use super::rules::{ModelVariantRef, Rules};
+use super::solver::{Collector, InitialCell};
+use super::{GeneratedCell, Generator, ModelSelectionHeuristic, RngMode};
+use crate::{CellSetError, GeneratorBuilderError};
 
-/// Default retry count for the generator
+/// How many times a generation starts again after a failure, by default.
 pub const DEFAULT_RETRY_COUNT: u32 = 50;
 
-/// Internal type used to provide a type-safe builder with compatible [`Grid`] and [`Rules`]
-#[derive(Copy, Clone)]
-pub struct Set;
-/// Internal type used to provide a type-safe builder with compatible [`Grid`] and [`Rules`]
-#[derive(Copy, Clone)]
+/// The type of the rules or of the grid of a [`GeneratorBuilder`] that has none yet.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Unset;
 
-/// Used to instantiate a new [`Generator`].
+/// Creates a [`Generator`].
 ///
-/// [`Rules`] and [`Grid`] are the two non-optionnal structs that are needed before being able to call `build`.
+/// It needs [`Rules`], then a grid that uses the same coordinate system. The rest is optional.
 ///
-/// ### Example
-///
-/// Create a `Generator` from a `GeneratorBuilder`.
 /// ```
-/// use ghx_proc_gen::{generator::{builder::GeneratorBuilder, rules::{Rules, RulesBuilder}, socket::{SocketsCartesian2D, SocketCollection}, model::ModelCollection}};
-/// use ghx_grid::cartesian::grid::CartesianGrid;
+/// use ghx_proc_gen::generator::builder::GeneratorBuilder;
+/// use ghx_proc_gen::generator::model::ModelCollection;
+/// use ghx_proc_gen::generator::rules::RulesBuilder;
+/// use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
+/// use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 ///
 /// let mut sockets = SocketCollection::new();
-/// let a = sockets.create();
-/// sockets.add_connection(a, vec![a]);
-///
+/// let grass = sockets.create();
+/// sockets.add_connection(grass, [grass]);
 /// let mut models = ModelCollection::new();
-/// models.create(SocketsCartesian2D::Mono(a));
+/// models.create(SocketsCartesian2D::Mono(grass));
+/// let rules = RulesBuilder::new_cartesian_2d(models, sockets).build()?;
 ///
-/// let rules = RulesBuilder::new_cartesian_2d(models,sockets).build().unwrap();
-///
-/// let grid = CartesianGrid::new_cartesian_2d(10, 10, false, false);
-/// let mut generator = GeneratorBuilder::new()
-///    .with_rules(rules)
-///    .with_grid(grid)
-///    .build();
+/// let generator = GeneratorBuilder::new()
+///     .with_rules(rules)
+///     .with_grid(RegularGrid::new_cartesian_2d(10, 10))
+///     .build()?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone)]
-pub struct GeneratorBuilder<G, R, C: CoordinateSystem, T: Grid<C>> {
-    rules: Option<Arc<Rules<C>>>,
-    grid: Option<T>,
-    max_retry_count: u32,
-    node_selection_heuristic: NodeSelectionHeuristic,
-    model_selection_heuristic: ModelSelectionHeuristic,
-    rng_mode: RngMode,
-    observers: Vec<crossbeam_channel::Sender<GenerationUpdate>>,
-    initial_nodes: Vec<(NodeIndex, ModelVariantIndex)>,
-    typestate: PhantomData<(G, R)>,
+#[derive(Clone, Debug)]
+pub struct GeneratorBuilder<R, G> {
+    rules: R,
+    grid: G,
+    settings: GeneratorSettings,
 }
 
-impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Unset, Unset, C, G> {
-    /// Creates a [`GeneratorBuilder`] with its values set to their default.
+/// The settings that do not depend on the coordinate system.
+#[derive(Clone, Debug)]
+pub(super) struct GeneratorSettings {
+    pub(super) max_retry_count: u32,
+    pub(super) cell_selection_heuristic: CellSelectionHeuristic,
+    pub(super) model_selection_heuristic: ModelSelectionHeuristic,
+    pub(super) rng_mode: RngMode,
+    pub(super) observers: Vec<Sender<GenerationUpdate>>,
+    pub(super) initial_cells: Vec<InitialCell>,
+}
+
+impl GeneratorBuilder<Unset, Unset> {
+    /// Creates a builder with the default settings.
+    #[must_use]
     pub fn new() -> Self {
         Self {
-            rules: None,
-            grid: None,
-            max_retry_count: DEFAULT_RETRY_COUNT,
-            node_selection_heuristic: NodeSelectionHeuristic::MinimumRemainingValue,
-            model_selection_heuristic: ModelSelectionHeuristic::WeightedProbability,
-            rng_mode: RngMode::RandomSeed,
-            observers: Vec::new(),
-            initial_nodes: Vec::new(),
-            typestate: PhantomData,
+            rules: Unset,
+            grid: Unset,
+            settings: GeneratorSettings {
+                max_retry_count: DEFAULT_RETRY_COUNT,
+                cell_selection_heuristic: CellSelectionHeuristic::default(),
+                model_selection_heuristic: ModelSelectionHeuristic::WeightedProbability,
+                rng_mode: RngMode::RandomSeed,
+                observers: Vec::new(),
+                initial_cells: Vec::new(),
+            },
+        }
+    }
+
+    /// Sets the rules.
+    #[must_use]
+    pub fn with_rules<C: CoordinateSystem>(
+        self,
+        rules: Rules<C>,
+    ) -> GeneratorBuilder<Arc<Rules<C>>, Unset> {
+        self.with_shared_rules(Arc::new(rules))
+    }
+
+    /// Sets the rules. Several generators can share them.
+    #[must_use]
+    pub fn with_shared_rules<C: CoordinateSystem>(
+        self,
+        rules: Arc<Rules<C>>,
+    ) -> GeneratorBuilder<Arc<Rules<C>>, Unset> {
+        GeneratorBuilder {
+            rules,
+            grid: self.grid,
+            settings: self.settings,
         }
     }
 }
 
-impl<C: CoordinateSystem, G: Grid<C>> Default for GeneratorBuilder<Unset, Unset, C, G> {
+impl Default for GeneratorBuilder<Unset, Unset> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Unset, Unset, C, G> {
-    /// Sets the [`Rules`] to be used by the [`Generator`]
-    pub fn with_rules(self, rules: Rules<C>) -> GeneratorBuilder<Unset, Set, C, G> {
+impl<C: CoordinateSystem> GeneratorBuilder<Arc<Rules<C>>, Unset> {
+    /// Sets the grid.
+    #[must_use]
+    pub fn with_grid<G: Grid<C>>(self, grid: G) -> GeneratorBuilder<Arc<Rules<C>>, G> {
         GeneratorBuilder {
-            rules: Some(Arc::new(rules)),
-
-            grid: self.grid,
-            max_retry_count: self.max_retry_count,
-            node_selection_heuristic: self.node_selection_heuristic,
-            model_selection_heuristic: self.model_selection_heuristic,
-            rng_mode: self.rng_mode,
-            observers: self.observers,
-            initial_nodes: self.initial_nodes,
-
-            typestate: PhantomData,
-        }
-    }
-
-    /// Sets the [`Rules`] to be used by the [`Generator`]. The `Generator` will hold a read-only Rc onto those `Rules` which can be safely shared by multiple `Generator`.
-    pub fn with_shared_rules(self, rules: Arc<Rules<C>>) -> GeneratorBuilder<Unset, Set, C, G> {
-        GeneratorBuilder {
-            rules: Some(rules),
-
-            grid: self.grid,
-            max_retry_count: self.max_retry_count,
-            node_selection_heuristic: self.node_selection_heuristic,
-            model_selection_heuristic: self.model_selection_heuristic,
-            rng_mode: self.rng_mode,
-            observers: self.observers,
-            initial_nodes: self.initial_nodes,
-
-            typestate: PhantomData,
-        }
-    }
-}
-
-impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Unset, Set, C, G> {
-    /// Sets the [`Grid`] to be used by the [`Generator`].
-    pub fn with_grid(self, grid: G) -> GeneratorBuilder<Set, Set, C, G> {
-        GeneratorBuilder {
-            grid: Some(grid),
-
             rules: self.rules,
-            max_retry_count: self.max_retry_count,
-            node_selection_heuristic: self.node_selection_heuristic,
-            model_selection_heuristic: self.model_selection_heuristic,
-            rng_mode: self.rng_mode,
-            observers: self.observers,
-            initial_nodes: self.initial_nodes,
-
-            typestate: PhantomData,
+            grid,
+            settings: self.settings,
         }
     }
 }
 
-impl<G, R, C: CoordinateSystem, T: Grid<C>> GeneratorBuilder<G, R, C, T> {
-    /// Specifies how many time the [`Generator`] should retry to generate the [`Grid`] when a contradiction is encountered. Set to [`DEFAULT_RETRY_COUNT`] by default.
+impl<R, G> GeneratorBuilder<R, G> {
+    /// Sets how many times a generation starts again after a failure. By default, it is
+    /// [`DEFAULT_RETRY_COUNT`].
+    #[must_use]
     pub fn with_max_retry_count(mut self, max_retry_count: u32) -> Self {
-        self.max_retry_count = max_retry_count;
-        self
-    }
-    /// Specifies the [`NodeSelectionHeuristic`] to be used by the [`Generator`]. Defaults to [`NodeSelectionHeuristic::MinimumRemainingValue`].
-    pub fn with_node_heuristic(mut self, heuristic: NodeSelectionHeuristic) -> Self {
-        self.node_selection_heuristic = heuristic;
-        self
-    }
-    /// Specifies the [`ModelSelectionHeuristic`] to be used by the [`Generator`]. Defaults to [`ModelSelectionHeuristic::WeightedProbability`].
-    pub fn with_model_heuristic(mut self, heuristic: ModelSelectionHeuristic) -> Self {
-        self.model_selection_heuristic = heuristic;
-        self
-    }
-    /// Specifies the [`RngMode`] to be used by the [`Generator`]. Defaults to [`RngMode::RandomSeed`].
-    pub fn with_rng(mut self, rng_mode: RngMode) -> Self {
-        self.rng_mode = rng_mode;
+        self.settings.max_retry_count = max_retry_count;
         self
     }
 
-    /// Registers some [`NodeIndex`] [`ModelVariantIndex`] pairs to be spawned initially by the [`Generator`]. These nodes will be spawned when the generator reinitializes too.
+    /// Sets how the generator chooses the next cell. By default, it is
+    /// [`CellSelectionHeuristic::MinimumRemainingValue`].
+    #[must_use]
+    pub fn with_cell_heuristic(mut self, heuristic: CellSelectionHeuristic) -> Self {
+        self.settings.cell_selection_heuristic = heuristic;
+        self
+    }
+
+    /// Sets how the generator chooses the model of a cell. By default, it is
+    /// [`ModelSelectionHeuristic::WeightedProbability`].
+    #[must_use]
+    pub fn with_model_heuristic(mut self, heuristic: ModelSelectionHeuristic) -> Self {
+        self.settings.model_selection_heuristic = heuristic;
+        self
+    }
+
+    /// Sets how the generator gets its seed. By default, it is [`RngMode::RandomSeed`].
+    #[must_use]
+    pub fn with_rng(mut self, rng_mode: RngMode) -> Self {
+        self.settings.rng_mode = rng_mode;
+        self
+    }
+
+    /// Gives models to cells, at the start of each generation.
     ///
-    /// See [`GeneratorBuilder::with_initial_nodes`] for a more versatile and easy to use method (at the price of a bit of performances during the method call).
-    pub fn with_initial_nodes_raw(
+    /// [`with_initial_cells`](GeneratorBuilder::with_initial_cells) accepts more types than
+    /// indexes.
+    #[must_use]
+    pub fn with_initial_cells_raw(
         mut self,
-        initial_nodes: Vec<(NodeIndex, ModelVariantIndex)>,
+        initial_cells: impl IntoIterator<Item = (GridIndex, ModelVariantIndex)>,
     ) -> Self {
-        self.initial_nodes.extend(initial_nodes);
+        let initial_cells = initial_cells.into_iter();
+        self.settings
+            .initial_cells
+            .extend(initial_cells.map(|(cell_index, model)| InitialCell { cell_index, model }));
         self
     }
 }
 
-// For functions in this impl, we know that self.grid is `Some` thanks to the typing.
-impl<C: CoordinateSystem, R, G: Grid<C>> GeneratorBuilder<Set, R, C, G> {
-    /// Adds a [`QueuedStatefulObserver`] to the [`Generator`] that will be built, and returns it.
+impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Arc<Rules<C>>, G> {
+    /// Adds an observer to the generator, and returns it.
     ///
-    /// Adding the observer before building the generator allows the observer to see the nodes than *can* be generated during a generator's initialization.
+    /// It also sees the cells that get their model when the generator is built.
+    #[must_use]
     pub fn add_queued_stateful_observer(&mut self) -> QueuedStatefulObserver<C, G> {
         let (sender, receiver) = crossbeam_channel::unbounded();
-        self.observers.push(sender);
-        let grid = self.grid.clone().unwrap();
-        QueuedStatefulObserver::create(receiver, &grid)
+        self.settings.observers.push(sender);
+        QueuedStatefulObserver::from_receiver(receiver, self.grid.clone())
     }
 
-    /// Adds a [`QueuedObserver`] to the [`Generator`] that will be built, and returns it.
+    /// Adds an observer to the generator, and returns it.
     ///
-    /// Adding the observer before building the generator allows the observer to see the nodes than *can* be generated during a generator's initialization.
+    /// It also sees the cells that get their model when the generator is built.
+    #[must_use]
     pub fn add_queued_observer(&mut self) -> QueuedObserver {
         let (sender, receiver) = crossbeam_channel::unbounded();
-        self.observers.push(sender);
-        QueuedObserver::create(receiver)
+        self.settings.observers.push(sender);
+        QueuedObserver::from_receiver(receiver)
     }
 
-    /// Registers [`ModelVariantRef`] from a [`GridData`] to be spawned initially by the [`Generator`]. These nodes will be spawned when the generator reinitializes too.
+    /// Gives models to cells, at the start of each generation.
     ///
-    /// See [`GeneratorBuilder::with_initial_grid`] for a more versatile and easy to use method (at the price of a bit of performances during the method call).
-    pub fn with_initial_grid_raw<M: ModelVariantRef<C>>(
-        mut self,
-        data: GridData<C, Option<ModelVariantIndex>, G>,
-    ) -> Result<Self, GeneratorBuilderError> {
-        let grid = self.grid.as_ref().unwrap();
-        if grid.total_size() != data.grid().total_size() {
-            Err(GeneratorBuilderError::InvalidGridSize(
-                data.grid().total_size(),
-                grid.total_size(),
-            ))
-        } else {
-            for (node_index, node) in data.iter().enumerate() {
-                if let Some(model_var_index) = node {
-                    self.initial_nodes.push((node_index, *model_var_index))
-                }
-            }
-            Ok(self)
-        }
-    }
-}
-
-// For functions in this impl, we know that self.rules and self.grid are `Some` thanks to the typing.
-impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Set, Set, C, G> {
-    /// Registers some [`NodeRef`] [`ModelVariantRef`] pairs to be spawned initially by the [`Generator`]. These nodes will be spawned when the generator reinitializes too.
+    /// # Errors
     ///
-    /// See [`GeneratorBuilder::with_initial_nodes_raw`] for a bit more performant but more constrained method. The performance difference only matters during this method call in the `GeneratorBuilder`, during generation all the initial nodes are already converted to their raw format.
-    pub fn with_initial_nodes<N: NodeRef<C, G>, M: ModelVariantRef<C>>(
+    /// Returns an error if a position is outside the grid, or if the rules do not have one of the
+    /// models.
+    pub fn with_initial_cells<N: CellRef<C, G>, M: ModelVariantRef<C>>(
         mut self,
-        initial_nodes: Vec<(N, M)>,
+        initial_cells: impl IntoIterator<Item = (N, M)>,
     ) -> Result<Self, GeneratorBuilderError> {
-        let grid = self.grid.as_ref().unwrap();
-        let rules = self.rules.as_ref().unwrap();
-        for (node_ref, model_ref) in initial_nodes {
-            self.initial_nodes
-                .push((node_ref.to_index(grid), model_ref.to_index(rules)?));
+        for (cell, model) in initial_cells {
+            let model = model.to_index(&self.rules)?;
+            let cell_index = cell.to_index(&self.grid).ok_or(CellSetError::OutsideGrid)?;
+            self.settings
+                .initial_cells
+                .push(InitialCell { cell_index, model });
         }
         Ok(self)
     }
 
-    /// Registers [`ModelVariantRef`] from a [`GridData`] to be spawned initially by the [`Generator`]. These nodes will be spawned when the generator reinitializes too.
+    /// Gives the models of `data` to the cells, at the start of each generation. A cell with `None`
+    /// has no initial model.
     ///
-    /// See [`GeneratorBuilder::with_initial_grid_raw`] for a bit more performant but more constrained method. The performance difference only matters during this method call in the `GeneratorBuilder`, during generation all the initial nodes are already converted to their raw format.
+    /// # Errors
+    ///
+    /// Returns an error if `data` does not have the size of the grid of the generator, or if the
+    /// rules do not have one of the models.
     pub fn with_initial_grid<M: ModelVariantRef<C>>(
         mut self,
         data: GridData<C, Option<M>, G>,
     ) -> Result<Self, GeneratorBuilderError> {
-        let grid = self.grid.as_ref().unwrap();
-        let rules = self.rules.as_ref().unwrap();
-        if grid.total_size() != data.grid().total_size() {
-            Err(GeneratorBuilderError::InvalidGridSize(
-                data.grid().total_size(),
-                grid.total_size(),
-            ))
-        } else {
-            for (node_index, node) in data.iter().enumerate() {
-                if let Some(model_ref) = node {
-                    self.initial_nodes
-                        .push((node_index, model_ref.to_index(rules)?))
-                }
-            }
-            Ok(self)
+        let (initial, expected) = (data.grid().cell_count(), self.grid.cell_count());
+        if initial != expected {
+            return Err(GeneratorBuilderError::InvalidGridSize { initial, expected });
         }
+        // A 2x4 grid has as many cells as a 4x2 grid, but an index is another position in it.
+        let has_same_position = |index| {
+            let pos = self.grid.pos_from_index(index);
+            pos.and_then(|pos| data.grid().index_from_pos(pos)) == Some(index)
+        };
+        if !(0..expected).all(has_same_position) {
+            return Err(GeneratorBuilderError::InvalidGridShape);
+        }
+        for (cell_index, model) in data.iter().enumerate() {
+            if let Some(model) = model {
+                let model = model.to_index(&self.rules)?;
+                self.settings
+                    .initial_cells
+                    .push(InitialCell { cell_index, model });
+            }
+        }
+        Ok(self)
     }
 
-    /// Instantiates a [`Generator`] as specified by the various builder parameters.
+    /// Creates the generator, and gives the initial cells their models.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an initial cell does not exist, if its model does not fit on it, or if
+    /// the rules allow no model on a cell of the grid.
     pub fn build(self) -> Result<Generator<C, G>, GeneratorBuilderError> {
-        self.internal_build(&mut None)
+        Ok(self.build_with(None)?)
     }
 
-    /// Instantiates a [`Generator`] as specified by the various builder parameters and return the initially generated nodes if any
+    /// Does the same as [`build`](Self::build), and also returns the cells that got their model.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an initial cell does not exist, if its model does not fit on it, or if
+    /// the rules allow no model on a cell of the grid.
     pub fn build_collected(
         self,
-    ) -> Result<(Generator<C, G>, Vec<GeneratedNode>), GeneratorBuilderError> {
-        let mut generated_nodes = Vec::new();
-        let res = self.internal_build(&mut Some(&mut generated_nodes))?;
-        Ok((res, generated_nodes))
+    ) -> Result<(Generator<C, G>, Vec<GeneratedCell>), GeneratorBuilderError> {
+        let mut generated = Vec::new();
+        let generator = self.build_with(Some(&mut generated))?;
+        Ok((generator, generated))
     }
 
-    fn internal_build(
-        self,
-        collector: &mut Collector,
-    ) -> Result<Generator<C, G>, GeneratorBuilderError> {
-        // We know that self.rules and self.grid are `Some` thanks to the typing.
-        let rules = self.rules.unwrap();
-        let grid = self.grid.unwrap();
-        Ok(Generator::create(
-            rules,
-            grid,
-            self.initial_nodes,
-            self.max_retry_count,
-            self.node_selection_heuristic,
-            self.model_selection_heuristic,
-            self.rng_mode,
-            self.observers,
-            collector,
-        )?)
+    fn build_with(self, collector: Collector<'_>) -> Result<Generator<C, G>, CellSetError> {
+        Generator::try_new(self.rules, self.grid, self.settings, collector)
     }
 }

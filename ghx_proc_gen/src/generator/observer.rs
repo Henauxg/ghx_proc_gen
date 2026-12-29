@@ -1,121 +1,113 @@
-use super::{model::ModelInstance, GeneratedNode, Generator};
+//! Observers, which receive what a generator does. They can be used in another thread than the
+//! generator.
 
 #[cfg(feature = "bevy")]
 use bevy::ecs::component::Component;
-use ghx_grid::{
-    coordinate_system::CoordinateSystem,
-    grid::{Grid, GridData},
-};
+use crossbeam_channel::Receiver;
+use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::grid::{Grid, GridIndex};
+use ghx_grid::grid_data::GridData;
 
-/// Update sent by a [`crate::generator::Generator`]
-#[derive(Clone, Copy, Debug)]
+use super::model::ModelInstance;
+use super::{GeneratedCell, Generator};
+
+/// What a [`Generator`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenerationUpdate {
-    /// A node has been generated
-    Generated(GeneratedNode),
-    /// The generator is being reinitialized to its initial state, with a new seed.
+    /// A cell got its model.
+    Generated(GeneratedCell),
+    /// The generation starts again with this seed, and every cell loses its model.
     Reinitializing(u64),
-    /// The generation failed due to a contradiction at the specified node_index
-    Failed(usize),
+    /// The generation failed, because no model fits on the cell with this index.
+    Failed(GridIndex),
 }
 
-/// Observer with a queue of the [`GenerationUpdate`] sent by the [`crate::generator::Generator`] which also maintains a coherent state of the current generation in a [`GridData`]
+/// An observer that keeps the current model of each cell.
 ///
-/// Can be used in a different thread than the generator's thread.
+/// The models only change when a method reads the updates that the generator sent.
+#[derive(Debug)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-pub struct QueuedStatefulObserver<T: CoordinateSystem, G: Grid<T>> {
-    grid_data: GridData<T, Option<ModelInstance>, G>,
-    receiver: crossbeam_channel::Receiver<GenerationUpdate>,
+pub struct QueuedStatefulObserver<C: CoordinateSystem, G: Grid<C>> {
+    grid_data: GridData<C, Option<ModelInstance>, G>,
+    receiver: Receiver<GenerationUpdate>,
 }
 
-impl<T: CoordinateSystem, G: Grid<T>> QueuedStatefulObserver<T, G> {
-    /// Creates a new [`QueuedStatefulObserver`] for a given [`crate::generator::Generator`]
-    pub fn new(generator: &mut Generator<T, G>) -> Self {
+impl<C: CoordinateSystem, G: Grid<C>> QueuedStatefulObserver<C, G> {
+    /// Creates an observer of `generator`.
+    ///
+    /// It does not see the cells that got their model when the generator was built. Use
+    /// [`add_queued_stateful_observer`](super::builder::GeneratorBuilder::add_queued_stateful_observer)
+    /// to see them.
+    #[must_use]
+    pub fn new(generator: &mut Generator<C, G>) -> Self {
         let receiver = generator.create_observer_queue();
-        QueuedStatefulObserver::create(receiver, generator.grid())
+        Self::from_receiver(receiver, generator.grid().clone())
     }
 
-    pub(crate) fn create(
-        receiver: crossbeam_channel::Receiver<GenerationUpdate>,
-        grid: &G,
-    ) -> Self {
-        QueuedStatefulObserver {
-            grid_data: GridData::new(grid.clone(), vec![None; grid.total_size()]),
+    pub(super) fn from_receiver(receiver: Receiver<GenerationUpdate>, grid: G) -> Self {
+        Self {
+            grid_data: GridData::from_fn(grid, |_| None),
             receiver,
         }
     }
 
-    /// Returns a ref to the observer's [`GridData`]
-    pub fn grid_data(&self) -> &GridData<T, Option<ModelInstance>, G> {
+    /// Returns the model of each cell, or `None` for a cell that has none yet.
+    #[must_use]
+    pub fn grid_data(&self) -> &GridData<C, Option<ModelInstance>, G> {
         &self.grid_data
     }
 
-    /// Updates the internal state of the observer by dequeuing all queued updates.
+    /// Reads every update that the generator sent.
     pub fn dequeue_all(&mut self) {
-        while let Ok(update) = self.receiver.try_recv() {
-            match update {
-                GenerationUpdate::Generated(grid_node) => self
-                    .grid_data
-                    .set(grid_node.node_index, Some(grid_node.model_instance)),
-                GenerationUpdate::Reinitializing(_) => self.grid_data.reset(None),
-                GenerationUpdate::Failed(_) => self.grid_data.reset(None),
-            }
-        }
+        while self.dequeue_one().is_some() {}
     }
 
-    /// Updates the internal state of the observer by dequeuing 1 queued update.
-    ///
-    /// Returns `Some(`[`GenerationUpdate`]`)` if there was an update to process, else returns `None`.
+    /// Reads the next update that the generator sent, and returns it if there is one.
     pub fn dequeue_one(&mut self) -> Option<GenerationUpdate> {
-        match self.receiver.try_recv() {
-            Ok(update) => {
-                match update {
-                    GenerationUpdate::Generated(grid_node) => self
-                        .grid_data
-                        .set(grid_node.node_index, Some(grid_node.model_instance)),
-                    GenerationUpdate::Reinitializing(_) => self.grid_data.reset(None),
-                    GenerationUpdate::Failed(_) => self.grid_data.reset(None),
+        let update = self.receiver.try_recv().ok()?;
+        match update {
+            GenerationUpdate::Generated(cell) => {
+                if let Some(model) = self.grid_data.get_mut(cell.cell_index) {
+                    *model = Some(cell.model_instance);
                 }
-                Some(update)
             }
-            Err(_) => None,
+            GenerationUpdate::Reinitializing(_) | GenerationUpdate::Failed(_) => {
+                self.grid_data.fill(None);
+            }
         }
+        Some(update)
     }
 }
 
-/// Observer with just a queue of the [`GenerationUpdate`] sent by the [`crate::generator::Generator`]
-///
-/// Can be used in a different thread than the generator's thread.
+/// An observer that only returns the updates.
+#[derive(Debug)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 pub struct QueuedObserver {
-    receiver: crossbeam_channel::Receiver<GenerationUpdate>,
+    receiver: Receiver<GenerationUpdate>,
 }
 
 impl QueuedObserver {
-    /// Creates a new [`QueuedObserver`] for a given [`crate::generator::Generator`]
-    pub fn new<T: CoordinateSystem, G: Grid<T>>(generator: &mut Generator<T, G>) -> Self {
-        let receiver = generator.create_observer_queue();
-        QueuedObserver { receiver }
+    /// Creates an observer of `generator`.
+    ///
+    /// It does not see the cells that got their model when the generator was built. Use
+    /// [`add_queued_observer`](super::builder::GeneratorBuilder::add_queued_observer) to see them.
+    #[must_use]
+    pub fn new<C: CoordinateSystem, G: Grid<C>>(generator: &mut Generator<C, G>) -> Self {
+        Self::from_receiver(generator.create_observer_queue())
     }
 
-    pub(crate) fn create(receiver: crossbeam_channel::Receiver<GenerationUpdate>) -> Self {
+    pub(super) fn from_receiver(receiver: Receiver<GenerationUpdate>) -> Self {
         Self { receiver }
     }
 
-    /// Dequeues all queued updates.
-    ///
-    /// Returns all retrieved [`GenerationUpdate`] in a `Vec`.
-    /// The `Vec` may be empty if no update was queued.
+    /// Returns every update that the generator sent since the last call.
+    #[must_use]
     pub fn dequeue_all(&mut self) -> Vec<GenerationUpdate> {
-        let mut updates = Vec::new();
-        while let Ok(update) = self.receiver.try_recv() {
-            updates.push(update);
-        }
-        updates
+        self.receiver.try_iter().collect()
     }
 
-    /// Dequeues 1 queued update.
-    ///
-    /// Returns `Some(`[`GenerationUpdate`]`)` if there was an update to process, else returns `None`.
+    /// Returns the next update that the generator sent, if there is one.
+    #[must_use]
     pub fn dequeue_one(&mut self) -> Option<GenerationUpdate> {
         self.receiver.try_recv().ok()
     }

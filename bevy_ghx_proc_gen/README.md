@@ -3,11 +3,11 @@
 # Bevy Ghx Proc(edural) Gen(eneration)
 
 [![Bevy tracking](https://img.shields.io/badge/Bevy%20tracking-released%20version-lightblue)](https://github.com/bevyengine/bevy/blob/main/docs/plugins_guidelines.md#main-branch-tracking)
-[![bevy_ghx_proc_gen on crates.io](https://img.shields.io/crates/v/ghx_proc_gen)](https://crates.io/crates/bevy_ghx_proc_gen)
+[![bevy_ghx_proc_gen on crates.io](https://img.shields.io/crates/v/bevy_ghx_proc_gen)](https://crates.io/crates/bevy_ghx_proc_gen)
 [![bevy_ghx_proc_gen on docs.io](https://docs.rs/bevy_ghx_proc_gen/badge.svg)](https://docs.rs/bevy_ghx_proc_gen)
 
 
-[`Bevy`](https://github.com/bevyengine/bevy) plugins and utilities for [`ghx_proc_gen`](../README.md)
+[`Bevy`](https://github.com/bevyengine/bevy) plugins and utilities for [`ghx_proc_gen`](../README.md), on square and hex grids in 2D and 3D
 
 </div>
 
@@ -17,78 +17,72 @@
 cargo add bevy_ghx_proc_gen
 ```
 
-1) Add the `Rules`, `GridDefinition` and `Generator` just as steps `1`, `2` and `3` of the `ghx_proc_gen`  [Quickstart](../README.md#quickstart).
-2) To automatically spawn our assets for us, we use the provided plugins
+1) Create the `Rules`, the `RegularGrid` and the `Generator` in a startup system, as in the steps `1`, `2` and `3` of the `ghx_proc_gen` [Quickstart](../README.md#quickstart). `bevy_ghx_proc_gen` exports `ghx_proc_gen` as `proc_gen`. Give a copy of the grid to the generator with `.with_grid(grid.clone())`, because step `4` also adds the grid to the entity. The simple plugins do not need this component, but the debug plugins do. Keep the index of the white model, and an instance of the black one, which `with_initial_cells` accepts:
 ```rust
-    app.add_plugins(ProcGenSimplePlugins::<Cartesian2D, PbrMesh>::default());
+let white_model = models.create(SocketsCartesian2D::Mono(white)).index();
+let black_model = models.create(SocketsCartesian2D::Mono(black)).instance();
 ```
-3) To see something in the Bevy viewport, we setup assets in a `ModelsAssets`:
+2) Add the plugins that run the generator and spawn the assets. Their type parameters are the coordinate system of the grid and the type of the assets:
 ```rust
-fn setup_generator(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-  // ... Steps 1 to 3: Generator setup ...
-
-  // Simple procedural cube mesh and materials.
-  let cube_mesh = meshes.add(Mesh::from(Cuboid {
-      half_size: Vec3::splat(CUBE_SIZE / 2.),
-  }));
-  let white_mat = materials.add(Color::WHITE);
-  let black_mat = materials.add(Color::BLACK);
-  // We create our models asset here, in a separate collection for the sake of simplicity.
-  // (We could also declare them with our models)
-  let mut models_assets = ModelsAssets::<PbrMesh>::new();
-  models_assets.add_asset(0, PbrMesh {
-          mesh: cube_mesh.clone(),
-          material: white_mat,
-      },
-  );
-  models_assets.add_asset(1, PbrMesh {
-          mesh: cube_mesh.clone(),
-          material: black_mat,
-      },
-  );
-
-  // ...
+app.add_plugins(ProcGenSimplePlugins::<Cartesian2D, PbrMesh>::default());
+```
+3) In the startup system, say what to spawn for each model with a `ModelsAssets`:
+```rust
+let mesh = meshes.add(Cuboid::from_length(1.0));
+let mut models_assets = ModelsAssets::new();
+for (model, color) in [
+    (white_model, Color::WHITE),
+    (black_model.model_index, Color::BLACK),
+] {
+    let (mesh, material) = (mesh.clone(), materials.add(color));
+    models_assets.add_asset(model, PbrMesh { mesh, material });
 }
 ```
-4) Spawn an `Entity` with a `GeneratorBundle`:
+4) Spawn an entity with the grid, the generator and a `CellsSpawner`, which contains the assets and the size of a cell. The plugins generate the grid, and spawn the assets as children of this entity:
 ```rust
-  // Add the generator & grid components the plugin will generate and spawn the nodes
-  commands.spawn((
-      Transform::from_translation(Vec3::new(-4., -4., 0.)),
-      grid,
-      generator,
-      NodesSpawner::new(models_assets, NODE_SIZE, Vec3::ONE),
-  ));
+commands.spawn((
+    Transform::from_xyz(-4.0, -4.0, 0.0),
+    grid,
+    generator,
+    CellsSpawner::new(models_assets, Vec3::ONE, Vec3::ONE),
+));
 ```
 <p align="center">
   <img alt="bevy_chess_board_pattern" src="../docs/assets/bevy_chess_board_pattern.png">
 </p>
 
-- See the full source code of this example [here](../bevy_examples/chessboard/chessboard.rs)
-- For more information, check out the `bevy_ghx_proc_gen` [crate documentation](https://docs.rs/bevy_ghx_proc_gen/latest/bevy_ghx_proc_gen) or the other examples.
-- Almost all systems, structs components, resources, ... have a `pub` visibility, so you can use or override them in custom plugins
+- See the full source code of this example [here](../bevy_examples/chessboard/chessboard.rs).
+- For more information, check out the `bevy_ghx_proc_gen` [crate documentation](https://docs.rs/bevy_ghx_proc_gen/latest/bevy_ghx_proc_gen) or the other [examples](../README.md#examples).
+- Most systems, components and resources are public, so you can use them in your own plugins.
+
+# Hex grids
+
+The plugins work in the same way on hex grids. Use `Hex2D` or `Hex3D` as their coordinate system:
+
+```rust
+app.add_plugins(ProcGenSimplePlugins::<Hex3D, PbrMesh>::default());
+```
+
+The cell size of a `CellsSpawner` is the size of the box around a cell. For regular hexes, `GridLayout::regular` calculates it from the width of a cell. Hexes have a pointy top by default. For a flat top, use `CellsSpawner::with_hex_top`, and set `hex_top` in the `DebugGridView` too if you have one.
+
+See the example [`bevy-hex-roads`](../bevy_examples/hex-roads/hex-roads.rs).
 
 # Bevy plugins
 
-- Check out the `GridDebugPlugin` from [`bevy_ghx_grid`](https://github.com/Henauxg/bevy_ghx_grid) which provides debug utilities for the grid-types used by `ghx_proc_gen`.
+`ghx_proc_gen` **does not need** a plugin to work. These plugins are a quick way to get started, and help you to debug your generations:
 
-`ghx_proc_gen` **does not need** a plugin to work, but if you want a really quick way to get started, or are in need of some debug utilities for your generations, there are some ready-made plugins for this:
+- `ProcGenSimplePlugins` generate each grid at once, and spawn the assets of its cells. See [their sources](src/simple_plugin.rs).
 
-- `ProcGenSimplePlugin`: Really simple, just here to generate and spawn the nodes assets. See [its sources](src/gen/simple_plugin.rs).
-
-- `ProcGenDebugPlugin` [*Depends on `GridDebugPlugin`*]: Just a bit more complex, and not focused on performance but rather on demos & debugging use-cases. You can view the generation one step at a time, see where the contradiction occurs and more. See [its sources](src/gen/debug_plugin.rs).
-  - Keybindings as well as most settings used by the debug plugin can be overriden via some Bevy `Resource`.
-  - Note that the debug plugin, with all features enabled, depends on other plugins to function propely, such as: `DefaultPickingPlugins` (from bevy_mod_picking), `EguiPlugin` (from bevy_egui) or the `GridDebugPlugin` (from bevy_ghx_grid)
-
-Both of those `plugins` start their work when you insert the components from a `GeneratorBundle` on an `Entity`.
+- `ProcGenDebugPlugins` are made for demos and debugging, not for performance. They can show the generation one step at a time, where it fails, and which models still fit on a cell. See [their sources](src/debug_plugin/plugin.rs).
+  - The entity of the generator also needs a `QueuedObserver` and a `DebugGridView3dBundle`. With a `Camera2d`, use a `DebugGridView2dBundle` instead, which does not support `Hex3D`. Give the view the same cell size as the `CellsSpawner`.
+  - The generation starts paused. Press Space to run it. To start it without a key, insert the resource `GenerationControl` with the status `GenerationControlStatus::Ongoing`.
+  - For grids of several coordinate systems, such as square and hex grids, add the `ProcGenDebugPlugins` and the `GridDebugPlugin` once for each coordinate system. The `ProcGenDebugPlugins` share the settings of the first one.
+  - You can change the keys with the resource `ProcGenKeyBindings`, and most other settings with other resources.
+  - The plugins need the `GridDebugPlugin` of [`bevy_ghx_grid`](https://github.com/Henauxg/ghx_grid), which draws the grid and the cursors. With the feature `picking`, they need the picking plugin of Bevy for your assets, such as `MeshPickingPlugin`. With the feature `egui-edit`, they need the `EguiPlugin` of `bevy_egui`. This crate exports `bevy_ghx_grid` and `bevy_egui`.
 
 <div align="center">
   
-`ProcGenDebugPlugin` editing feature demo:
+Demo of the editor of the `ProcGenDebugPlugins`:
   
 https://github.com/Henauxg/ghx_proc_gen/assets/19689618/b2f15673-e6aa-4a1d-94f7-a98c903a7591
 
@@ -100,12 +94,15 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/5fa26a8f-7454-4574-9cc3-
 
 *Find the list and description in [Cargo.toml](Cargo.toml)*
 
-- `default-bundle-inserters `: This feature compiles simple `BundleInserter impl` for a few basic types. Disable the feature if you don't need them, or want to customize their implementation.
-- `reflect`: simply derives `Reflect` on common structs of the crate.
-- `simple-plugin`: compiles the simple plugin and its systems.
-- `debug-plugin`: compiles the debug plugin, the grid debug plugin and their systems.
-- `picking`: Enables picking. Used by the debug-plugin if enabled.
-- `egui-edit`: Enables an `egui` editor panel to inspect nodes and paint models
+All of them are on by default:
+
+- `default-bundle-inserters`: implements `BundleInserter` for images, scenes and meshes. Disable the feature if you do not need them, or if you want to write your own implementations.
+- `reflect`: derives `Reflect` for common types of `ghx_proc_gen` and `ghx_grid`.
+- `simple-plugin`: compiles the `ProcGenSimplePlugins`.
+- `debug-plugin`: compiles the `ProcGenDebugPlugins` and the `GridDebugPlugin`.
+- `picking`: selects cells with the mouse in the `ProcGenDebugPlugins`.
+- `egui-edit`: adds an `egui` panel to the `ProcGenDebugPlugins`, to inspect cells and paint models.
+- `log`: logs the result of each generation.
 
 *See also the [main crate](../README.md#cargo-features) cargo features*
 
@@ -115,6 +112,7 @@ Compatibility with Bevy versions:
 
 | ghx_proc_gen | bevy_ghx_proc_gen | bevy |
 | :----------- | :---------------- | :--- |
+| 0.11         | 0.11              | 0.20 |
 | 0.10         | 0.10              | 0.20 |
 | 0.9          | 0.9               | 0.19 |
 | 0.8          | 0.8               | 0.18 |

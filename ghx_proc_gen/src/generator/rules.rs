@@ -1,473 +1,487 @@
-use std::{
-    collections::{BTreeSet, HashMap, HashSet},
-    fmt,
-    marker::PhantomData,
-};
-
-use ghx_grid::{
-    cartesian::coordinates::{Cartesian2D, Cartesian3D},
-    coordinate_system::CoordinateSystem,
-    direction::{Direction, DirectionTrait},
-};
-use ndarray::{Array, Ix1, Ix2};
+//! Rules, which say which models can touch each other.
 
 #[cfg(feature = "models-names")]
 use std::borrow::Cow;
-
-#[cfg(feature = "debug-traces")]
-use tracing::trace;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
+use std::marker::PhantomData;
 
 #[cfg(feature = "bevy")]
 use bevy::ecs::component::Component;
 #[cfg(feature = "reflect")]
-use bevy::{ecs::reflect::ReflectComponent, reflect::Reflect};
+use bevy::ecs::reflect::ReflectComponent;
+#[cfg(feature = "reflect")]
+use bevy::reflect::Reflect;
+use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
+use ghx_grid::cartesian::direction::CartesianDirection;
+use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
+use ghx_grid::rotation::{GridRotation, Rotation};
+use ndarray::{Array, Ix2};
+#[cfg(feature = "debug-traces")]
+use tracing::trace;
 
-use super::{
-    model::{
-        Model, ModelCollection, ModelIndex, ModelInstance, ModelRotation, ModelVariantIndex,
-        ALL_MODEL_ROTATIONS,
-    },
-    socket::SocketCollection,
+use super::model::{
+    Model, ModelCollection, ModelIndex, ModelInstance, ModelVariantIndex, ModelVariation,
 };
-use crate::{NodeSetError, RulesBuilderError};
+use super::rotation;
+use super::socket::{Connections, Socket, SocketCollection};
+use crate::{CellSetError, RulesBuilderError};
 
-/// Rotation axis in a 2D cartesian coordinate system
-pub const CARTESIAN_2D_ROTATION_AXIS: Direction = Direction::ZForward;
+/// The name that a [`ModelInfo`] has if the model has none.
+#[cfg(feature = "models-names")]
+const NO_NAME: &str = "None";
 
-/// Used to create new [`Rules`]
+/// Creates [`Rules`] from models and the connections between their sockets.
+#[derive(Clone, Debug)]
 pub struct RulesBuilder<C: CoordinateSystem> {
     models: ModelCollection<C>,
-    socket_collection: SocketCollection,
+    sockets: SocketCollection,
     rotation_axis: C::Direction,
     coord_system: C,
 }
 
 impl RulesBuilder<Cartesian2D> {
-    /// Used to create Rules for a 2d cartesian grid.
+    /// Creates a builder of rules for a 2D square grid.
     ///
-    /// ### Example
-    ///
-    /// Create simple `Rules` for a chess-like pattern
     /// ```
-    /// use ghx_proc_gen::{generator::{socket::{SocketsCartesian2D, SocketCollection}, rules::{Rules, RulesBuilder}, model::ModelCollection}};
-    /// use ghx_grid::cartesian::coordinates::Cartesian2D;
+    /// use ghx_proc_gen::generator::model::ModelCollection;
+    /// use ghx_proc_gen::generator::rules::RulesBuilder;
+    /// use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
     ///
+    /// // A chessboard: white only touches black.
     /// let mut sockets = SocketCollection::new();
     /// let (white, black) = (sockets.create(), sockets.create());
-    /// sockets.add_connection(white, vec![black]);
+    /// sockets.add_connection(white, [black]);
     ///
-    /// let mut models = ModelCollection::<Cartesian2D>::new();
+    /// let mut models = ModelCollection::new();
     /// models.create(SocketsCartesian2D::Mono(white));
     /// models.create(SocketsCartesian2D::Mono(black));
     ///
-    /// let rules = RulesBuilder::new_cartesian_2d(models, sockets).build().unwrap();
+    /// let rules = RulesBuilder::new_cartesian_2d(models, sockets).build()?;
+    /// assert_eq!(rules.models_count(), 2);
+    /// # Ok::<(), ghx_proc_gen::RulesBuilderError>(())
     /// ```
+    #[must_use]
     pub fn new_cartesian_2d(
         models: ModelCollection<Cartesian2D>,
-        socket_collection: SocketCollection,
+        sockets: SocketCollection,
     ) -> Self {
-        Self {
-            models,
-            socket_collection,
-            rotation_axis: CARTESIAN_2D_ROTATION_AXIS,
-            coord_system: Cartesian2D,
-        }
-    }
-}
-impl RulesBuilder<Cartesian3D> {
-    /// Used to create Rules for a 3d cartesian grid.
-    ///
-    /// ### Example
-    ///
-    /// Create simple `Rules` to describe an empty room with variable length pillars (with Y up in a right-handed coordinate system).
-    /// ```
-    /// use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
-    /// use ghx_proc_gen::generator::{socket::{SocketsCartesian3D, SocketCollection}, rules::{Rules, RulesBuilder}, model::ModelCollection};
-    ///
-    /// let mut sockets = SocketCollection::new();
-    /// let void = sockets.create();
-    /// let (pillar_base_top, pillar_core_bottom, pillar_core_top, pillar_cap_bottom) = (sockets.create(), sockets.create(), sockets.create(), sockets.create());
-    ///
-    /// let mut models = ModelCollection::new();
-    /// models.create(SocketsCartesian3D::Mono(void));
-    /// models.create(SocketsCartesian3D::Simple {
-    ///         x_pos: void,
-    ///         x_neg: void,
-    ///         z_pos: void,
-    ///         z_neg: void,
-    ///         y_pos: pillar_base_top,
-    ///         y_neg: void,
-    /// });
-    /// models.create(SocketsCartesian3D::Simple {
-    ///         x_pos: void,
-    ///         x_neg: void,
-    ///         z_pos: void,
-    ///         z_neg: void,
-    ///         y_pos: pillar_core_top,
-    ///         y_neg: pillar_core_bottom,
-    /// });
-    /// models.create(SocketsCartesian3D::Simple {
-    ///         x_pos: void,
-    ///         x_neg: void,
-    ///         z_pos: void,
-    ///         z_neg: void,
-    ///         y_pos: void,
-    ///         y_neg: pillar_cap_bottom,
-    /// });
-    ///
-    /// sockets.add_connections(vec![
-    ///     (void, vec![void]),
-    ///     (pillar_base_top, vec![pillar_core_bottom]),
-    ///     (pillar_core_top, vec![pillar_core_bottom, pillar_cap_bottom]),
-    /// ]);
-    /// let rules = RulesBuilder::new_cartesian_3d(models, sockets).build().unwrap();
-    /// ```
-    pub fn new_cartesian_3d(
-        models: ModelCollection<Cartesian3D>,
-        socket_collection: SocketCollection,
-    ) -> Self {
-        Self {
-            models,
-            socket_collection,
-            rotation_axis: Direction::YForward,
-            coord_system: Cartesian3D,
-        }
+        Self::new(models, sockets, Cartesian2D)
     }
 }
 
 impl RulesBuilder<Cartesian3D> {
-    /// Sets the [`Direction`] to be used in the [`Rules`] as the rotation axis for the models
-    pub fn with_rotation_axis(mut self, rotation_axis: Direction) -> RulesBuilder<Cartesian3D> {
+    /// Creates a builder of rules for a 3D square grid. The models turn around the Y axis.
+    ///
+    /// ```
+    /// use ghx_proc_gen::generator::model::ModelCollection;
+    /// use ghx_proc_gen::generator::rules::RulesBuilder;
+    /// use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian3D};
+    ///
+    /// // An empty room with pillars of any height.
+    /// let mut sockets = SocketCollection::new();
+    /// let void = sockets.create();
+    /// let (base_top, core_bottom) = (sockets.create(), sockets.create());
+    /// let (core_top, cap_bottom) = (sockets.create(), sockets.create());
+    /// sockets.add_connections([
+    ///     (void, vec![void]),
+    ///     (base_top, vec![core_bottom]),
+    ///     (core_top, vec![core_bottom, cap_bottom]),
+    /// ]);
+    ///
+    /// let part_of_pillar = |y_pos, y_neg| SocketsCartesian3D::Simple {
+    ///     x_pos: void,
+    ///     x_neg: void,
+    ///     z_pos: void,
+    ///     z_neg: void,
+    ///     y_pos,
+    ///     y_neg,
+    /// };
+    /// let mut models = ModelCollection::new();
+    /// models.create(SocketsCartesian3D::Mono(void));
+    /// models.create(part_of_pillar(base_top, void));
+    /// models.create(part_of_pillar(core_top, core_bottom));
+    /// models.create(part_of_pillar(void, cap_bottom));
+    ///
+    /// let rules = RulesBuilder::new_cartesian_3d(models, sockets).build()?;
+    /// assert_eq!(rules.models_count(), 4);
+    /// # Ok::<(), ghx_proc_gen::RulesBuilderError>(())
+    /// ```
+    #[must_use]
+    pub fn new_cartesian_3d(
+        models: ModelCollection<Cartesian3D>,
+        sockets: SocketCollection,
+    ) -> Self {
+        Self::new(models, sockets, Cartesian3D)
+    }
+
+    /// Sets the axis around which the models turn. By default, it is the Y axis.
+    #[must_use]
+    pub fn with_rotation_axis(mut self, rotation_axis: CartesianDirection) -> Self {
         self.rotation_axis = rotation_axis;
         self
     }
 }
 
-impl<C: CoordinateSystem> RulesBuilder<C> {
-    /// Builds the [`Rules`] from the current configuration of the [`RulesBuilder`]
+impl RulesBuilder<Hex2D> {
+    /// Creates a builder of rules for a 2D hex grid.
     ///
-    /// May return [`crate::RulesBuilderError::NoModelsOrSockets`] if `models` or `socket_collection` are empty.
-    pub fn build(self) -> Result<Rules<C>, RulesBuilderError> {
-        Rules::new(
-            self.models,
-            self.socket_collection,
-            self.rotation_axis,
-            self.coord_system,
-        )
+    /// ```
+    /// use ghx_proc_gen::generator::model::ModelCollection;
+    /// use ghx_proc_gen::generator::rules::RulesBuilder;
+    /// use ghx_proc_gen::generator::socket::{SocketCollection, SocketsHex2D};
+    ///
+    /// // A river that goes straight on, or fields.
+    /// let mut sockets = SocketCollection::new();
+    /// let (field, river) = (sockets.create(), sockets.create());
+    /// sockets.add_connections([(field, [field]), (river, [river])]);
+    ///
+    /// let mut models = ModelCollection::new();
+    /// models.create(SocketsHex2D::Mono(field));
+    /// models
+    ///     .create(SocketsHex2D::Simple {
+    ///         side0: river,
+    ///         side1: field,
+    ///         side2: field,
+    ///         side3: river,
+    ///         side4: field,
+    ///         side5: field,
+    ///     })
+    ///     .with_all_rotations();
+    ///
+    /// let rules = RulesBuilder::new_hex_2d(models, sockets).build()?;
+    /// assert_eq!(rules.models_count(), 7);
+    /// # Ok::<(), ghx_proc_gen::RulesBuilderError>(())
+    /// ```
+    #[must_use]
+    pub fn new_hex_2d(models: ModelCollection<Hex2D>, sockets: SocketCollection) -> Self {
+        Self::new(models, sockets, Hex2D)
     }
 }
 
-/// Information about a Model
-#[derive(Clone, Debug)]
+impl RulesBuilder<Hex3D> {
+    /// Creates a builder of rules for a 3D hex grid. The models turn around the Y axis, which goes
+    /// through the layers.
+    #[must_use]
+    pub fn new_hex_3d(models: ModelCollection<Hex3D>, sockets: SocketCollection) -> Self {
+        Self::new(models, sockets, Hex3D)
+    }
+}
+
+impl<C: CoordinateSystem> RulesBuilder<C> {
+    fn new(models: ModelCollection<C>, sockets: SocketCollection, coord_system: C) -> Self {
+        Self {
+            models,
+            sockets,
+            rotation_axis: coord_system.up(),
+            coord_system,
+        }
+    }
+
+    /// Creates the rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there are no sockets, if no model has an allowed rotation, or if a
+    /// connection uses a rotation of another coordinate system.
+    pub fn build(self) -> Result<Rules<C>, RulesBuilderError> {
+        let variations = self.models.create_variations(self.rotation_axis);
+        if variations.is_empty() || self.sockets.is_empty() {
+            return Err(RulesBuilderError::NoModelsOrSockets);
+        }
+        let connections = self.sockets.connections::<C>()?;
+        let allowed_neighbours = allowed_neighbours(&variations, &connections, &self.coord_system);
+        #[cfg(feature = "debug-traces")]
+        trace!("Built rules, allowed neighbours: {allowed_neighbours:?}");
+
+        let models_count = self.models.models_count();
+        let mut variants = Array::from_elem((models_count, C::Rotation::ALL.len()), None);
+        for (index, variation) in variations.iter().enumerate() {
+            let key = (variation.model_index.get(), variation.rotation.index());
+            if let Some(variant) = variants.get_mut(key) {
+                *variant = Some(ModelVariantIndex::new(index));
+            }
+        }
+        Ok(Rules {
+            original_models_count: models_count,
+            variants,
+            weights: variations
+                .iter()
+                .map(|variation| variation.weight)
+                .collect(),
+            models: variations
+                .iter()
+                .map(|variation| variation.instance())
+                .collect(),
+            #[cfg(feature = "models-names")]
+            names: variations
+                .into_iter()
+                .map(|variation| variation.name)
+                .collect(),
+            allowed_neighbours,
+            typestate: PhantomData,
+        })
+    }
+}
+
+/// Returns the models that can touch each model in each direction, at `(model, direction)`.
+fn allowed_neighbours<C: CoordinateSystem>(
+    variations: &[ModelVariation<C>],
+    connections: &Connections,
+    coord_system: &C,
+) -> Array<Vec<ModelVariantIndex>, Ix2> {
+    use ghx_grid::direction::GridDirection;
+
+    // The models that have a socket on the side that faces a neighbour, at the socket and the
+    // direction from this neighbour to the model. The set is sorted, because the results must not
+    // depend on the order of a hash set.
+    let mut models_with_socket: HashMap<(Socket, usize), BTreeSet<ModelVariantIndex>> =
+        HashMap::new();
+    for (model, variation) in variations.iter().enumerate() {
+        let model = ModelVariantIndex::new(model);
+        for &direction in coord_system.directions() {
+            for &socket in variation.sockets(direction) {
+                let key = (socket, direction.opposite().into());
+                models_with_socket.entry(key).or_default().insert(model);
+            }
+        }
+    }
+
+    let mut allowed_neighbours = Array::from_elem(
+        (variations.len(), coord_system.directions_count()),
+        Vec::new(),
+    );
+    for (model, variation) in variations.iter().enumerate() {
+        for &direction in coord_system.directions() {
+            let Some(allowed_models) = allowed_neighbours.get_mut((model, direction.into())) else {
+                continue;
+            };
+            let mut unique_models = HashSet::new();
+            let compatible_sockets = variation
+                .sockets(direction)
+                .iter()
+                .flat_map(|&socket| connections.of(socket));
+            for &socket in compatible_sockets {
+                // A connected socket may not be on any model.
+                let Some(models) = models_with_socket.get(&(socket, direction.into())) else {
+                    continue;
+                };
+                for &model in models {
+                    if unique_models.insert(model) {
+                        allowed_models.push(model);
+                    }
+                }
+            }
+        }
+    }
+    allowed_neighbours
+}
+
+/// The weight and the name of a model.
+#[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "bevy", derive(Component, Default))]
 #[cfg_attr(feature = "reflect", derive(Reflect), reflect(Component))]
+#[non_exhaustive]
 pub struct ModelInfo {
-    /// Weight of the original [`Model`]
+    /// The weight of the model.
     pub weight: f32,
-
-    /// Name given to the original [`Model`]
+    /// The name of the model, or "None".
     #[cfg(feature = "models-names")]
     pub name: Cow<'static, str>,
 }
 
 impl fmt::Display for ModelInfo {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "w: {}", self.weight)?;
         #[cfg(feature = "models-names")]
-        write!(f, ", {}", self.name)
+        write!(f, ", {}", self.name)?;
+        Ok(())
     }
 }
 
-/// Defines the rules of a generation: the coordinate system, the models, the way they can be rotated, the sockets and their connections.
+/// The rules of a generation: the models with their rotations, and which ones can touch each other
+/// in each direction.
 ///
-/// A same set of [`Rules`] can be shared by multiple generators.
+/// Create them with a [`RulesBuilder`]. Several generators can
+/// [share the same rules](super::builder::GeneratorBuilder::with_shared_rules).
+///
+/// Each allowed rotation of a model is a variant of this model, with an index of its own.
+#[derive(Clone, Debug)]
 #[cfg_attr(feature = "bevy", derive(Component))]
 pub struct Rules<C: CoordinateSystem> {
-    /// Number of original input models used to build these rules.
     original_models_count: usize,
-    /// Maps a [`super::model::ModelIndex`] and a [`super::model::ModelRotation`] to an optionnal corresponding [`ModelVariantIndex`]
-    models_mapping: Array<Option<ModelVariantIndex>, Ix2>,
-
-    /// All the model variations in this ruleset.
-    ///
-    /// This is expanded from a given collection of base models, with added variations of rotations around an axis.
+    /// The variant of each model with each rotation, at `(model, rotation)`.
+    variants: Array<Option<ModelVariantIndex>, Ix2>,
     models: Vec<ModelInstance>,
     weights: Vec<f32>,
     #[cfg(feature = "models-names")]
     names: Vec<Option<Cow<'static, str>>>,
-
-    /// The vector `allowed_neighbours[model_index][direction]` holds all the allowed adjacent models (indexes) to `model_index` in `direction`.
-    ///
-    /// Calculated from models variations.
-    ///
-    /// Note: this cannot be a simple 3d array since the third dimension is different for each element.
-    allowed_neighbours: Array<Vec<usize>, Ix2>,
-
+    /// The variants that can touch each variant in each direction, at `(variant, direction)`.
+    allowed_neighbours: Array<Vec<ModelVariantIndex>, Ix2>,
     typestate: PhantomData<C>,
 }
 
 impl<C: CoordinateSystem> Rules<C> {
-    fn new(
-        models: ModelCollection<C>,
-        socket_collection: SocketCollection,
-        rotation_axis: C::Direction,
-        coord_system: C,
-    ) -> Result<Rules<C>, RulesBuilderError> {
-        let original_models_count = models.models_count();
-        let mut model_variations = models.create_variations(rotation_axis);
-        // We test the expanded models because a model may have no rotations allowed.
-        if model_variations.is_empty() || socket_collection.is_empty() {
-            return Err(RulesBuilderError::NoModelsOrSockets);
-        }
-
-        // Temporary collection to reverse the relation: sockets_to_models.get(socket)[direction] will hold all the models that have 'socket' from 'direction'
-        let mut sockets_to_models = HashMap::new();
-        // Using a BTreeSet because HashSet order is not deterministic. Performance impact is non-existant since `sockets_to_models` is discarded after building the Rules.
-        let empty_in_all_directions: Array<BTreeSet<ModelVariantIndex>, Ix1> =
-            Array::from_elem(coord_system.directions_count(), BTreeSet::new());
-        for (model_index, model) in model_variations.iter().enumerate() {
-            for &direction in coord_system.directions() {
-                let opposite_dir: usize = direction.opposite().into();
-                for socket in &model.sockets()[direction.into()] {
-                    let compatible_models = sockets_to_models
-                        .entry(socket)
-                        .or_insert(empty_in_all_directions.clone());
-                    compatible_models[opposite_dir].insert(model_index);
-                }
-            }
-        }
-
-        let mut allowed_neighbours = Array::from_elem(
-            (model_variations.len(), coord_system.directions_count()),
-            Vec::new(),
-        );
-        for (model_index, model) in model_variations.iter().enumerate() {
-            for direction in 0..coord_system.directions_count() {
-                // We filter unique models with a Set, but waht we want in the Rules is a Vec for access speed, caching, and iteration determinism.
-                let mut unique_models = HashSet::new();
-                // For each socket of the model in this direction: get all the sockets that are compatible for connection
-                for socket in &model.sockets()[direction] {
-                    if let Some(compatible_sockets) = socket_collection.get_compatibles(*socket) {
-                        for compatible_socket in compatible_sockets {
-                            // For each of those: get all the models that have this socket from direction
-                            // `sockets_to_models` may not have an entry for `compatible_socket` depending on user input data (socket present in sockets_connections but not in a model)
-                            if let Some(allowed_models) = sockets_to_models.get(&compatible_socket)
-                            {
-                                for allowed_model in &allowed_models[direction] {
-                                    if unique_models.insert(*allowed_model) {
-                                        allowed_neighbours[(model_index, direction)]
-                                            .push(*allowed_model);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Discard socket information, build linear buffers containing the info needed during the generation
-        let mut weights = Vec::with_capacity(model_variations.len());
-        let mut model_instances = Vec::with_capacity(model_variations.len());
-        #[cfg(feature = "models-names")]
-        let mut names = Vec::with_capacity(model_variations.len());
-
-        let mut models_mapping =
-            Array::from_elem((original_models_count, ALL_MODEL_ROTATIONS.len()), None);
-        for (index, model_variation) in model_variations.iter_mut().enumerate() {
-            weights.push(model_variation.weight());
-            model_instances.push(model_variation.to_instance());
-            #[cfg(feature = "models-names")]
-            names.push(model_variation.name.take());
-
-            models_mapping[(
-                model_variation.original_index(),
-                model_variation.rotation().index() as usize,
-            )] = Some(index);
-        }
-
-        #[cfg(feature = "debug-traces")]
-        {
-            trace!(
-                "Successfully built rules, allowed_neighbours: {:?}",
-                allowed_neighbours
-            );
-        }
-
-        Ok(Rules {
-            original_models_count,
-            models_mapping,
-            models: model_instances,
-            weights,
-            #[cfg(feature = "models-names")]
-            names,
-            allowed_neighbours,
-            typestate: PhantomData,
-        })
-    }
-
-    #[inline]
-    pub(crate) fn allowed_models<Direction: Into<usize>>(
-        &self,
-        model: ModelVariantIndex,
-        direction: Direction,
-    ) -> &Vec<ModelVariantIndex> {
-        &self.allowed_neighbours[(model, direction.into())]
-    }
-
-    /// Returns the number of models (expanded from the input models) present in the rules
-    #[inline]
+    /// Returns the number of model variants.
+    #[must_use]
     pub fn models_count(&self) -> usize {
         self.models.len()
     }
 
-    /// Returns the number of original input models that were used to build these rules
-    #[inline]
+    /// Returns the number of models, without their rotations.
+    #[must_use]
     pub fn original_models_count(&self) -> usize {
         self.original_models_count
     }
 
-    #[inline]
-    pub(crate) fn model(&self, index: ModelVariantIndex) -> &ModelInstance {
-        &self.models[index]
+    /// Returns the weight of a model variant, or `None` if it does not exist.
+    #[must_use]
+    pub fn weight(&self, variant: ModelVariantIndex) -> Option<f32> {
+        self.weights.get(variant.get()).copied()
     }
 
-    pub(crate) fn model_info(&self, model_index: ModelVariantIndex) -> ModelInfo {
-        ModelInfo {
-            weight: self.weights[model_index],
-
-            #[cfg(feature = "models-names")]
-            name: self.name_unchecked(model_index),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn weight_unchecked(&self, model_index: ModelVariantIndex) -> f32 {
-        self.weights[model_index]
-    }
-
-    /// Returns the weight of a model variant as an [`Option`]. Returns [`None`] if this model variant index is not valid.
-    pub fn weight(&self, model_index: ModelVariantIndex) -> Option<f32> {
-        match self.is_valid_model_variant_index(model_index) {
-            true => Some(self.weights[model_index]),
-            false => None,
-        }
-    }
-
-    #[inline]
-    fn is_valid_model_variant_index(&self, model_index: ModelVariantIndex) -> bool {
-        model_index < self.models.len()
-    }
-
-    /// Returns `Some` [`ModelVariantIndex`] corresponding to the original model with index `model_index` rotated by `rot`. Returns [`None`] if this variation does not exist.
+    /// Returns the index of the variant of a model with this rotation, or `None` if it does not
+    /// exist.
+    #[must_use]
     pub fn variant_index(
         &self,
         model_index: ModelIndex,
-        rot: ModelRotation,
+        rotation: impl Into<GridRotation>,
     ) -> Option<ModelVariantIndex> {
-        if model_index < self.original_models_count {
-            self.models_mapping[(model_index, rot.index() as usize)]
-        } else {
-            None
+        let rotation: C::Rotation = rotation::from_grid_rotation(rotation.into())?;
+        self.variants
+            .get((model_index.get(), rotation.index()))
+            .copied()
+            .flatten()
+    }
+
+    /// Returns the name of a model variant, or `None` if the variant does not exist or has no name.
+    #[cfg(feature = "models-names")]
+    #[must_use]
+    pub fn name(&self, variant: ModelVariantIndex) -> Option<&str> {
+        self.names.get(variant.get())?.as_deref()
+    }
+
+    fn try_variant_index(
+        &self,
+        model_index: ModelIndex,
+        rotation: impl Into<GridRotation>,
+    ) -> Result<ModelVariantIndex, CellSetError> {
+        let rotation = rotation.into();
+        self.variant_index(model_index, rotation)
+            .ok_or(CellSetError::InvalidModelRef {
+                model_index,
+                rotation,
+            })
+    }
+
+    pub(super) fn weights(&self) -> &[f32] {
+        &self.weights
+    }
+
+    /// Returns the model and the rotation of a variant that exists.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the solver only uses the indexes of the variants of its rules"
+    )]
+    pub(super) fn instance(&self, variant: ModelVariantIndex) -> ModelInstance {
+        self.models[variant.get()]
+    }
+
+    /// Returns the variants that can touch a variant that exists, in this direction.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the solver only uses the variants of its rules and the directions of its grid"
+    )]
+    pub(super) fn allowed_models(
+        &self,
+        variant: ModelVariantIndex,
+        direction: usize,
+    ) -> &[ModelVariantIndex] {
+        &self.allowed_neighbours[(variant.get(), direction)]
+    }
+
+    pub(super) fn model_info(&self, variant: ModelVariantIndex) -> ModelInfo {
+        ModelInfo {
+            weight: self.weight(variant).unwrap_or_default(),
+            #[cfg(feature = "models-names")]
+            name: match self.names.get(variant.get()) {
+                Some(Some(name)) => name.clone(),
+                Some(None) | None => NO_NAME.into(),
+            },
         }
     }
 
-    #[cfg(feature = "models-names")]
-    #[inline]
-    pub(crate) fn name_unchecked(&self, model_index: ModelVariantIndex) -> Cow<'static, str> {
-        match self.names[model_index].as_ref() {
-            None => "None".into(),
-            Some(name) => name.clone(),
-        }
-    }
-
-    #[cfg(feature = "models-names")]
-    #[inline]
-    pub(crate) fn name_unchecked_str(&self, model_index: ModelVariantIndex) -> &str {
-        match self.names[model_index].as_ref() {
-            None => "None",
-            Some(name) => name,
-        }
-    }
-
-    /// Returns the name of a model variant as an [`Option`].
-    ///
-    /// Returns [`None`]  if this model variant index is not valid or if it does not have a name.
-    #[cfg(feature = "models-names")]
-    pub fn name_str(&self, model_index: ModelVariantIndex) -> Option<&str> {
-        match self.is_valid_model_variant_index(model_index) {
-            true => Some(self.name_unchecked_str(model_index)),
-            false => None,
-        }
+    #[cfg(feature = "debug-traces")]
+    pub(super) fn name_or_default(&self, variant: ModelVariantIndex) -> &str {
+        self.name(variant).unwrap_or(NO_NAME)
     }
 }
 
-/// Represents a reference to a [`super::model::ModelVariation`] of some [`Rules`]
+/// What can name a variant of a model: its index, a [`Model`] or a [`ModelInstance`].
+///
+/// A [`Model`] or a [`ModelIndex`] can have the rotation beside it in a tuple. A [`Model`] alone
+/// stands for its first allowed rotation.
 pub trait ModelVariantRef<C: CoordinateSystem> {
-    /// Returns the [`ModelVariantIndex`] that is referenced by this `ModelVariantRef`.
+    /// Returns the index of the variant. An index is returned without a check.
     ///
-    /// Returns a [`NodeSetError::InvalidModelRef`] if the reference is invalid in the [`Rules`].
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError>;
+    /// # Errors
+    ///
+    /// Returns an error if the rules do not have this model with this rotation.
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError>;
 }
+
 impl<C: CoordinateSystem> ModelVariantRef<C> for ModelVariantIndex {
-    fn to_index(&self, _rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
+    fn to_index(&self, _rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
         Ok(*self)
     }
 }
+
+impl<C: CoordinateSystem, M: ModelVariantRef<C>> ModelVariantRef<C> for &M {
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        (**self).to_index(rules)
+    }
+}
+
 impl<C: CoordinateSystem> ModelVariantRef<C> for Model<C> {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        let rot = self.first_rot();
-        rules
-            .variant_index(self.index(), rot)
-            .ok_or(NodeSetError::InvalidModelRef(self.index(), rot))
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        rules.try_variant_index(self.index(), self.first_rotation())
     }
 }
-impl<C: CoordinateSystem> ModelVariantRef<C> for &Model<C> {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        let rot = self.first_rot();
-        rules
-            .variant_index(self.index(), rot)
-            .ok_or(NodeSetError::InvalidModelRef(self.index(), rot))
+
+impl<C, R> ModelVariantRef<C> for (ModelIndex, R)
+where
+    C: CoordinateSystem,
+    R: Copy + Into<GridRotation>,
+{
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        rules.try_variant_index(self.0, self.1)
     }
 }
-impl<C: CoordinateSystem> ModelVariantRef<C> for (ModelIndex, ModelRotation) {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        rules
-            .variant_index(self.0, self.1)
-            .ok_or(NodeSetError::InvalidModelRef(self.0, self.1))
+
+impl<C, R> ModelVariantRef<C> for (Model<C>, R)
+where
+    C: CoordinateSystem,
+    R: Copy + Into<GridRotation>,
+{
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        rules.try_variant_index(self.0.index(), self.1)
     }
 }
-impl<C: CoordinateSystem> ModelVariantRef<C> for (Model<C>, ModelRotation) {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        rules
-            .variant_index(self.0.index(), self.1)
-            .ok_or(NodeSetError::InvalidModelRef(self.0.index(), self.1))
+
+impl<C, R> ModelVariantRef<C> for (&Model<C>, R)
+where
+    C: CoordinateSystem,
+    R: Copy + Into<GridRotation>,
+{
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        rules.try_variant_index(self.0.index(), self.1)
     }
 }
-impl<C: CoordinateSystem> ModelVariantRef<C> for (&Model<C>, ModelRotation) {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        rules
-            .variant_index(self.0.index(), self.1)
-            .ok_or(NodeSetError::InvalidModelRef(self.0.index(), self.1))
-    }
-}
+
 impl<C: CoordinateSystem> ModelVariantRef<C> for ModelInstance {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        rules
-            .variant_index(self.model_index, self.rotation)
-            .ok_or(NodeSetError::InvalidModelRef(
-                self.model_index,
-                self.rotation,
-            ))
-    }
-}
-impl<C: CoordinateSystem> ModelVariantRef<C> for &ModelInstance {
-    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, NodeSetError> {
-        rules
-            .variant_index(self.model_index, self.rotation)
-            .ok_or(NodeSetError::InvalidModelRef(
-                self.model_index,
-                self.rotation,
-            ))
+    fn to_index(&self, rules: &Rules<C>) -> Result<ModelVariantIndex, CellSetError> {
+        rules.try_variant_index(self.model_index, self.rotation)
     }
 }

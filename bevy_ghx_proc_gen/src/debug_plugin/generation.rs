@@ -1,155 +1,126 @@
-use std::{marker::PhantomData, time::Duration};
+//! Runs the generators of the debug plugin, at once or step by step.
 
-use bevy::{
-    app::{App, Plugin, Update},
-    color::{palettes::css::RED, Color},
-    ecs::{
-        entity::Entity,
-        message::MessageWriter,
-        query::{With, Without},
-        schedule::IntoScheduleConfigs,
-        system::{Commands, Query, Res, ResMut},
-    },
-    input::{keyboard::KeyCode, ButtonInput},
-    prelude::{Component, Deref, DerefMut, Resource},
-    time::{Time, Timer, TimerMode},
-};
+use std::time::Duration;
 
+use bevy::app::{App, Update};
+use bevy::color::palettes::css::RED;
+use bevy::color::Color;
+use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::message::MessageWriter;
+use bevy::ecs::query::{With, Without};
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::input::keyboard::KeyCode;
+use bevy::input::ButtonInput;
 #[cfg(feature = "log")]
 use bevy::log::{info, warn};
+use bevy::platform::collections::HashSet;
+use bevy::prelude::{Deref, DerefMut};
+use bevy::time::{Time, Timer, TimerMode};
+use bevy_ghx_grid::debug_plugin::markers::{self, MarkerDespawnEvent};
+use ghx_proc_gen::generator::observer::{GenerationUpdate, QueuedObserver};
+use ghx_proc_gen::generator::{GenerationStatus, Generator};
+use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
+use ghx_proc_gen::GeneratorError;
 
-use bevy_ghx_grid::debug_plugin::markers::{spawn_marker, MarkerDespawnEvent};
-use ghx_proc_gen::{
-    generator::{
-        observer::{GenerationUpdate, QueuedObserver},
-        GenerationStatus, Generator,
-    },
-    ghx_grid::cartesian::{coordinates::CartesianCoordinates, grid::CartesianGrid},
-    GeneratorError, NodeIndex,
-};
+use crate::events::{CellsGeneratedEvent, GenerationResetEvent};
+use crate::grid_cell::VoidCells;
 
-use crate::{GenerationResetEvent, NodesGeneratedEvent, VoidNodes};
+use super::plugin::ProcGenKeyBindings;
 
-use super::{DebugPluginConfig, ProcGenKeyBindings};
-
-/// Picking plugin for the [super::ProcGenDebugRunnerPlugin]
-#[derive(Default)]
-pub(crate) struct ProcGenDebugGenerationPlugin<C: CartesianCoordinates> {
-    /// Used to configure how the cursors UI should be displayed
-    pub config: DebugPluginConfig,
-    #[doc(hidden)]
-    pub typestate: PhantomData<C>,
+/// Adds what the generators of every coordinate system share.
+pub(super) fn add_shared_systems(app: &mut App, view_mode: GenerationViewMode) {
+    app.insert_resource(view_mode)
+        .init_resource::<ActiveGeneration>()
+        .init_resource::<GenerationControl>()
+        .add_systems(Update, update_generation_control);
+    if let GenerationViewMode::StepByStepTimed {
+        steps_count,
+        interval,
+    } = view_mode
+    {
+        app.insert_resource(StepByStepTimed::new(steps_count, interval))
+            .add_systems(Update, tick_step_timer);
+    }
 }
 
-impl<C: CartesianCoordinates> Plugin for ProcGenDebugGenerationPlugin<C> {
-    fn build(&self, app: &mut App) {
-        app.insert_resource(self.config.generation_view_mode)
-            .insert_resource(ActiveGeneration::default())
-            .init_resource::<GenerationControl>();
+/// Adds the systems that run the generators of one coordinate system.
+pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
+    use bevy::ecs::schedule::IntoScheduleConfigs;
 
-        app.add_systems(
+    app.add_systems(Update, update_active_generation::<C>);
+    let view_mode = app.world().resource::<GenerationViewMode>();
+    match view_mode {
+        GenerationViewMode::StepByStepTimed { .. } => app.add_systems(
             Update,
-            (update_generation_control, update_active_generation::<C>),
-        );
-
-        match self.config.generation_view_mode {
-            GenerationViewMode::StepByStepTimed {
-                steps_count,
-                interval_ms,
-            } => {
-                app.add_systems(
-                    Update,
-                    (
-                        (insert_error_markers_to_new_generations::<C>,),
-                        step_by_step_timed_update::<C>,
-                        dequeue_generation_updates::<C>,
-                    )
-                        .chain(),
-                );
-                app.insert_resource(StepByStepTimed {
-                    steps_count,
-                    timer: Timer::new(Duration::from_millis(interval_ms), TimerMode::Repeating),
-                });
-            }
-            GenerationViewMode::StepByStepManual => {
-                app.add_systems(
-                    Update,
-                    (
-                        (insert_error_markers_to_new_generations::<C>,),
-                        step_by_step_input_update::<C>,
-                        dequeue_generation_updates::<C>,
-                    )
-                        .chain(),
-                );
-            }
-            GenerationViewMode::Final => {
-                app.add_systems(
-                    Update,
-                    (generate_all::<C>, dequeue_generation_updates::<C>).chain(),
-                );
-            }
-        }
-    }
+            (
+                insert_error_markers_to_new_generations::<C>,
+                step_by_step_timed_update::<C>.after(tick_step_timer),
+                dequeue_generation_updates::<C>,
+            )
+                .chain(),
+        ),
+        GenerationViewMode::StepByStepManual => app.add_systems(
+            Update,
+            (
+                insert_error_markers_to_new_generations::<C>,
+                step_by_step_input_update::<C>,
+                dequeue_generation_updates::<C>,
+            )
+                .chain(),
+        ),
+        GenerationViewMode::Final => app.add_systems(
+            Update,
+            (generate_all::<C>, dequeue_generation_updates::<C>).chain(),
+        ),
+    };
 }
 
-impl<C: CartesianCoordinates> ProcGenDebugGenerationPlugin<C> {
-    /// Constructor
-    pub fn new(config: &DebugPluginConfig) -> Self {
-        Self {
-            config: config.clone(),
-            ..Default::default()
-        }
-    }
-}
-
-/// Controls how the generation occurs.
+/// When the debug plugin generates the cells.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GenerationViewMode {
-    /// Generates steps by steps and waits at least the specified amount (in milliseconds) between each step.
+    /// Generates some steps, then waits.
     StepByStepTimed {
-        /// How many steps to run once the timer has finished a cycle
+        /// The number of steps between two waits.
         steps_count: u32,
-        /// Time to wait in ms before the next steps
-        interval_ms: u64,
+        /// The time to wait.
+        interval: Duration,
     },
-    /// Generates step by step and waits for a user input between each step.
+    /// Generates a step each time that the user presses a key.
     StepByStepManual,
-    /// Generates it all at once at the start
+    /// Generates the whole grid at once.
     #[default]
     Final,
 }
 
-/// Used to track the status of the generation control
-#[derive(Eq, PartialEq, Debug)]
+/// Whether the debug plugin runs the active generator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenerationControlStatus {
-    /// Generation control is paused, systems won't automatically step the generation
+    /// The generation waits until the user continues it.
     Paused,
-    /// Generation control is "ongoing", systems can currently step a generator
+    /// The generation runs.
     Ongoing,
 }
 
-/// Read by the systems while generating
-#[derive(Resource)]
+/// Controls the generation, and when it pauses.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct GenerationControl {
-    /// Current status of the generation
+    /// Whether the generation runs. It is paused at first.
     pub status: GenerationControlStatus,
-    /// Indicates whether or not the generator needs to be reinitialized before calling generation operations.
-    ///
-    /// When using [`GenerationViewMode::Final`], this only controls the first reinitialization per try pool.
-    pub need_reinit: bool,
-    /// Whether or not the spawning systems do one more generation step when nodes without assets are generated.
-    ///
-    /// Not used when using [`GenerationViewMode::Final`].
-    pub skip_void_nodes: bool,
-    /// Whether or not the generation should pause when successful
+    /// The entities of the generators that start again with an empty grid before their next step.
+    pub need_reinit: HashSet<Entity>,
+    /// Whether a step continues until it generates a cell with a model that has assets. It changes
+    /// nothing with [`GenerationViewMode::Final`].
+    pub skip_void_cells: bool,
+    /// Whether the generation pauses when it is done.
     pub pause_when_done: bool,
-    /// Whether or not the generation should pause when it fails.
-    ///
-    /// When using [`GenerationViewMode::Final`], this only pauses on the last error of a try pool.
+    /// Whether the generation pauses when it fails. With [`GenerationViewMode::Final`], this is
+    /// after the last retry.
     pub pause_on_error: bool,
-    /// Whether or not the generation should pause when it reinitializes
-    ///
-    /// When using [`GenerationViewMode::Final`], this only pauses on the first reinitialization of a try pool.
+    /// Whether the generation pauses when it starts again with an empty grid. With
+    /// [`GenerationViewMode::Final`], the retries do not pause it.
     pub pause_on_reinitialize: bool,
 }
 
@@ -157,8 +128,8 @@ impl Default for GenerationControl {
     fn default() -> Self {
         Self {
             status: GenerationControlStatus::Paused,
-            need_reinit: false,
-            skip_void_nodes: true,
+            need_reinit: HashSet::default(),
+            skip_void_cells: true,
             pause_when_done: true,
             pause_on_error: true,
             pause_on_reinitialize: true,
@@ -166,61 +137,65 @@ impl Default for GenerationControl {
     }
 }
 
-/// Resource to track the generation steps when using [`GenerationViewMode::StepByStepTimed`]
-#[derive(Resource)]
+/// The timer of [`GenerationViewMode::StepByStepTimed`].
+#[derive(Resource, Clone, Debug)]
+#[non_exhaustive]
 pub struct StepByStepTimed {
-    /// How many steps should be done once the timer has expired
+    /// The number of steps to generate each time that the timer ends.
     pub steps_count: u32,
-    /// Timer, tracking the time between the steps
+    /// The time between two groups of steps.
     pub timer: Timer,
 }
 
-/// Component used to store a collection of [`bevy_ghx_grid::debug_plugin::markers::GridMarker`] entities
-#[derive(Component, Default, Deref, DerefMut)]
-pub struct ErrorMarkers(pub Vec<Entity>);
-
-/// Resource used to track the currently active generation.
-///
-/// The contained option can be [None] if no generation is active
-#[derive(Resource, Default)]
-pub struct ActiveGeneration(pub Option<Entity>);
-
-/// System used to insert an empty [ErrorMarkers] component into new generation entities
-pub fn insert_error_markers_to_new_generations<C: CartesianCoordinates>(
-    mut commands: Commands,
-    mut new_generations: Query<
-        Entity,
-        (With<Generator<C, CartesianGrid<C>>>, Without<ErrorMarkers>),
-    >,
-) {
-    for gen_entity in new_generations.iter_mut() {
-        commands.entity(gen_entity).insert(ErrorMarkers::default());
+impl StepByStepTimed {
+    /// Creates a timer that ends after each `interval`.
+    #[must_use]
+    pub fn new(steps_count: u32, interval: Duration) -> Self {
+        Self {
+            steps_count,
+            timer: Timer::new(interval, TimerMode::Repeating),
+        }
     }
 }
 
-/// System that will update the currenty active generation if it was [None]
-pub fn update_active_generation<C: CartesianCoordinates>(
+/// The markers of the cells on which a generation failed.
+#[derive(Component, Clone, Debug, Default, Deref, DerefMut, PartialEq, Eq)]
+pub struct ErrorMarkers(pub Vec<Entity>);
+
+/// The entity of the generator that the debug plugin runs, or `None` if there is no generator yet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ActiveGeneration(pub Option<Entity>);
+
+/// Adds [`ErrorMarkers`] to each new generator.
+pub fn insert_error_markers_to_new_generations<C: CoordinateSystem>(
+    mut commands: Commands,
+    new_generations: Query<Entity, (With<Generator<C, RegularGrid<C>>>, Without<ErrorMarkers>)>,
+) {
+    for entity in &new_generations {
+        commands.entity(entity).insert(ErrorMarkers::default());
+    }
+}
+
+/// Chooses the active generation if there is none.
+pub fn update_active_generation<C: CoordinateSystem>(
     mut active_generation: ResMut<ActiveGeneration>,
-    generations: Query<Entity, With<Generator<C, CartesianGrid<C>>>>,
+    generations: Query<Entity, (With<Generator<C, RegularGrid<C>>>, With<RegularGrid<C>>)>,
 ) {
     if active_generation.0.is_some() {
         return;
     }
-
-    if let Some(gen_entity) = generations.iter().last() {
-        active_generation.0 = Some(gen_entity);
+    if let Some(entity) = generations.iter().last() {
+        active_generation.0 = Some(entity);
     }
 }
 
-/// This system pauses/unpauses the [`GenerationControlStatus`] in the [`GenerationControl`] `Resource` on a keypress.
-///
-/// The keybind is read from the [`ProcGenKeyBindings`] `Resource`
+/// Pauses or continues the generation when the user presses [`ProcGenKeyBindings::pause_toggle`].
 pub fn update_generation_control(
     keys: Res<ButtonInput<KeyCode>>,
-    proc_gen_key_bindings: Res<ProcGenKeyBindings>,
+    key_bindings: Res<ProcGenKeyBindings>,
     mut generation_control: ResMut<GenerationControl>,
 ) {
-    if keys.just_pressed(proc_gen_key_bindings.pause_toggle) {
+    if keys.just_pressed(key_bindings.pause_toggle) {
         generation_control.status = match generation_control.status {
             GenerationControlStatus::Ongoing => GenerationControlStatus::Paused,
             GenerationControlStatus::Paused => GenerationControlStatus::Ongoing,
@@ -228,283 +203,236 @@ pub fn update_generation_control(
     }
 }
 
-/// - reinitializes the generator if needed
-/// - returns `true` if the generation operation should continue, and `false` if it should stop
-pub fn handle_reinitialization_and_continue<C: CartesianCoordinates>(
-    generation_control: &mut ResMut<GenerationControl>,
-    generator: &mut Generator<C, CartesianGrid<C>>,
+/// Starts the generator again if it has to, and returns whether the generation can go on.
+fn reinitialize_if_needed<C: CoordinateSystem>(
+    generation_control: &mut GenerationControl,
+    generator: &mut Generator<C, RegularGrid<C>>,
+    entity: Entity,
 ) -> bool {
-    if generation_control.need_reinit {
-        generation_control.need_reinit = false;
-        match generator.reinitialize() {
-            GenerationStatus::Ongoing => (),
-            GenerationStatus::Done => {
-                #[cfg(feature = "log")]
-                info!(
-                    "Generation done, seed: {}; grid: {}",
-                    generator.seed(),
-                    generator.grid()
-                );
-                if generation_control.pause_when_done {
-                    generation_control.status = GenerationControlStatus::Paused;
-                }
-                generation_control.need_reinit = true;
-                return false;
-            }
-        }
-        if generation_control.pause_on_reinitialize {
-            generation_control.status = GenerationControlStatus::Paused;
-            return false;
-        }
+    if !generation_control.need_reinit.remove(&entity) {
+        return true;
+    }
+    if generator.reinitialize() == GenerationStatus::Done {
+        handle_generation_done(generation_control, generator, entity, 1);
+        return false;
+    }
+    if generation_control.pause_on_reinitialize {
+        generation_control.status = GenerationControlStatus::Paused;
+        return false;
     }
     true
 }
 
-/// Function used to display some info about a generation that finished,
-/// as well as to properly handle reinitialization status and pause.
-pub fn handle_generation_done<C: CartesianCoordinates>(
-    generation_control: &mut ResMut<GenerationControl>,
-    generator: &mut Generator<C, CartesianGrid<C>>,
-    gen_entity: Entity,
+#[cfg_attr(
+    not(feature = "log"),
+    expect(unused_variables, reason = "only the log uses them")
+)]
+fn handle_generation_done<C: CoordinateSystem>(
+    generation_control: &mut GenerationControl,
+    generator: &Generator<C, RegularGrid<C>>,
+    entity: Entity,
     try_count: u32,
 ) {
     #[cfg(feature = "log")]
     info!(
-        "Generation done {:?}, try_count: {}, seed: {}; grid: {}",
-        gen_entity,
-        try_count,
+        "Generation of {entity} done after {try_count} tries, with the seed {}, on the grid: {}",
         generator.seed(),
         generator.grid()
     );
-    generation_control.need_reinit = true;
+    generation_control.need_reinit.insert(entity);
     if generation_control.pause_when_done {
         generation_control.status = GenerationControlStatus::Paused;
     }
 }
 
-/// Function used to display some info about a generation that failed,
-/// as well as to properly handle reinitialization status and pause.
-pub fn handle_generation_error<C: CartesianCoordinates>(
-    generation_control: &mut ResMut<GenerationControl>,
-    generator: &mut Generator<C, CartesianGrid<C>>,
-    gen_entity: Entity,
-    node_index: NodeIndex,
+#[cfg_attr(
+    not(feature = "log"),
+    expect(unused_variables, reason = "only the log uses them")
+)]
+fn handle_generation_error<C: CoordinateSystem>(
+    generation_control: &mut GenerationControl,
+    generator: &Generator<C, RegularGrid<C>>,
+    entity: Entity,
+    error: GeneratorError,
 ) {
     #[cfg(feature = "log")]
     warn!(
-        "Generation Failed {:?} at node {}, seed: {}; grid: {}",
-        gen_entity,
-        node_index,
+        "Generation of {entity} failed: {error}, with the seed {}, on the grid: {}",
         generator.seed(),
         generator.grid()
     );
-    generation_control.need_reinit = true;
+    generation_control.need_reinit.insert(entity);
     if generation_control.pause_on_error {
         generation_control.status = GenerationControlStatus::Paused;
     }
 }
 
-/// This system request the full generation to a [`Generator`] component, if it is observed through a [`QueuedObserver`] component, if the current control status is [`GenerationControlStatus::Ongoing`] and if it is currently the [`ActiveGeneration`]
-pub fn generate_all<C: CartesianCoordinates>(
+/// Generates the whole grid of the [`ActiveGeneration`], if it has a [`QueuedObserver`] and is not
+/// paused.
+pub fn generate_all<C: CoordinateSystem>(
     mut generation_control: ResMut<GenerationControl>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generatiors: Query<&mut Generator<C, CartesianGrid<C>>, With<QueuedObserver>>,
+    mut observed_generators: Query<&mut Generator<C, RegularGrid<C>>, With<QueuedObserver>>,
 ) {
-    let Some(active_generation) = active_generation.0 else {
+    if generation_control.status != GenerationControlStatus::Ongoing {
+        return;
+    }
+    let Some(entity) = active_generation.0 else {
         return;
     };
-    let Ok(mut generator) = observed_generatiors.get_mut(active_generation) else {
+    let Ok(mut generator) = observed_generators.get_mut(entity) else {
         return;
     };
-
-    if generation_control.status == GenerationControlStatus::Ongoing {
-        if !handle_reinitialization_and_continue(&mut generation_control, &mut generator) {
-            return;
+    if !reinitialize_if_needed(&mut generation_control, &mut generator, entity) {
+        return;
+    }
+    match generator.generate() {
+        Ok(info) => {
+            handle_generation_done(&mut generation_control, &generator, entity, info.try_count);
         }
-
-        match generator.generate() {
-            Ok(gen_info) => {
-                handle_generation_done(
-                    &mut generation_control,
-                    &mut generator,
-                    active_generation,
-                    gen_info.try_count,
-                );
-            }
-            Err(GeneratorError { node_index }) => {
-                handle_generation_error(
-                    &mut generation_control,
-                    &mut generator,
-                    active_generation,
-                    node_index,
-                );
-            }
-        }
+        Err(error) => handle_generation_error(&mut generation_control, &generator, entity, error),
     }
 }
 
-/// This system steps a [`Generator`] component if it is  observed through a [`QueuedObserver`] component, if the current control status is [`GenerationControlStatus::Ongoing`], if it is currently the [`ActiveGeneration`] and if the appropriate keys are pressed.
-///
-/// The keybinds are read from the [`ProcGenKeyBindings`] `Resource`
-pub fn step_by_step_input_update<C: CartesianCoordinates>(
+/// Generates a step of the [`ActiveGeneration`] when the user presses [`ProcGenKeyBindings::step`]
+/// or [`ProcGenKeyBindings::continuous_step`], if it has a [`QueuedObserver`] and is not paused.
+pub fn step_by_step_input_update<C: CoordinateSystem>(
     keys: Res<ButtonInput<KeyCode>>,
-    proc_gen_key_bindings: Res<ProcGenKeyBindings>,
+    key_bindings: Res<ProcGenKeyBindings>,
     mut generation_control: ResMut<GenerationControl>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generations: Query<
-        (&mut Generator<C, CartesianGrid<C>>, Option<&VoidNodes>),
+    mut observed_generators: Query<
+        (&mut Generator<C, RegularGrid<C>>, Option<&VoidCells>),
         With<QueuedObserver>,
     >,
 ) {
-    let Some(active_generation) = active_generation.0 else {
+    let is_step_requested =
+        keys.just_pressed(key_bindings.step) || keys.pressed(key_bindings.continuous_step);
+    if !is_step_requested || generation_control.status != GenerationControlStatus::Ongoing {
+        return;
+    }
+    let Some(entity) = active_generation.0 else {
         return;
     };
-
-    if generation_control.status == GenerationControlStatus::Ongoing
-        && (keys.just_pressed(proc_gen_key_bindings.step)
-            || keys.pressed(proc_gen_key_bindings.continuous_step))
-    {
-        if let Ok((mut generation, void_nodes)) = observed_generations.get_mut(active_generation) {
-            step_generation(
-                &mut generation,
-                active_generation,
-                void_nodes,
-                &mut generation_control,
-            );
-        }
+    if let Ok((mut generator, void_cells)) = observed_generators.get_mut(entity) {
+        step_generation(&mut generator, entity, void_cells, &mut generation_control);
     }
 }
 
-/// This system steps a [`Generator`] component if it is observed through a [`QueuedObserver`] component, if the current control status is [`GenerationControlStatus::Ongoing`] if it is currently the [`ActiveGeneration`] and if the timer in the [`StepByStepTimed`] `Resource` has finished.
-pub fn step_by_step_timed_update<C: CartesianCoordinates>(
-    mut generation_control: ResMut<GenerationControl>,
+/// Advances the timer of [`StepByStepTimed`] if there is an [`ActiveGeneration`].
+pub fn tick_step_timer(
     mut steps_and_timer: ResMut<StepByStepTimed>,
     time: Res<Time>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generations: Query<
-        (&mut Generator<C, CartesianGrid<C>>, Option<&VoidNodes>),
-        With<QueuedObserver>,
-    >,
 ) {
-    let Some(active_generation) = active_generation.0 else {
-        return;
-    };
-
-    steps_and_timer.timer.tick(time.delta());
-    if steps_and_timer.timer.is_finished()
-        && generation_control.status == GenerationControlStatus::Ongoing
-    {
-        if let Ok((mut generation, void_nodes)) = observed_generations.get_mut(active_generation) {
-            for _ in 0..steps_and_timer.steps_count {
-                step_generation(
-                    &mut generation,
-                    active_generation,
-                    void_nodes,
-                    &mut generation_control,
-                );
-                if generation_control.status != GenerationControlStatus::Ongoing {
-                    return;
-                }
-            }
-        }
+    if active_generation.0.is_some() {
+        steps_and_timer.timer.tick(time.delta());
     }
 }
 
-/// System used to spawn nodes, emit [GenerationResetEvent] & [NodesGeneratedEvent] and despawn markers, based on data read from a [QueuedObserver] on a generation entity
-pub fn dequeue_generation_updates<C: CartesianCoordinates>(
+/// Generates some steps of the [`ActiveGeneration`] each time that the timer of [`StepByStepTimed`]
+/// ends, if it has a [`QueuedObserver`] and is not paused.
+pub fn step_by_step_timed_update<C: CoordinateSystem>(
+    mut generation_control: ResMut<GenerationControl>,
+    steps_and_timer: Res<StepByStepTimed>,
+    active_generation: Res<ActiveGeneration>,
+    mut observed_generators: Query<
+        (&mut Generator<C, RegularGrid<C>>, Option<&VoidCells>),
+        With<QueuedObserver>,
+    >,
+) {
+    let Some(entity) = active_generation.0 else {
+        return;
+    };
+    if !steps_and_timer.timer.is_finished() {
+        return;
+    }
+    let Ok((mut generator, void_cells)) = observed_generators.get_mut(entity) else {
+        return;
+    };
+    for _ in 0..steps_and_timer.steps_count {
+        if generation_control.status != GenerationControlStatus::Ongoing {
+            return;
+        }
+        step_generation(&mut generator, entity, void_cells, &mut generation_control);
+    }
+}
+
+/// Reads what each generator did from its [`QueuedObserver`]. Sends the events
+/// [`GenerationResetEvent`] and [`CellsGeneratedEvent`], and updates the [`ErrorMarkers`].
+pub fn dequeue_generation_updates<C: CoordinateSystem>(
     mut commands: Commands,
     mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut generators: Query<(
         Entity,
-        &CartesianGrid<C>,
+        &RegularGrid<C>,
         &mut QueuedObserver,
         Option<&mut ErrorMarkers>,
     )>,
 ) {
-    for (grid_entity, grid, mut observer, mut error_markers) in generators.iter_mut() {
-        let mut reinitialized = false;
-        let mut nodes_to_spawn = Vec::new();
+    for (entity, grid, mut observer, mut error_markers) in &mut generators {
+        let mut is_reinitialized = false;
+        let mut cells = Vec::new();
+        let mut failed_cells = Vec::new();
         for update in observer.dequeue_all() {
             match update {
-                GenerationUpdate::Generated(grid_node) => {
-                    nodes_to_spawn.push(grid_node);
-                }
+                GenerationUpdate::Generated(cell) => cells.push(cell),
                 GenerationUpdate::Reinitializing(_) => {
-                    reinitialized = true;
-                    nodes_to_spawn.clear();
+                    is_reinitialized = true;
+                    cells.clear();
+                    failed_cells.clear();
                 }
-                GenerationUpdate::Failed(node_index) => {
-                    if let Some(error_markers) = error_markers.as_mut() {
-                        error_markers.push(spawn_marker(
-                            &mut commands,
-                            grid_entity,
-                            Color::Srgba(RED),
-                            grid.pos_from_index(node_index),
-                        ));
-                    }
-                }
+                GenerationUpdate::Failed(cell_index) => failed_cells.push(cell_index),
             }
         }
 
-        if reinitialized {
-            commands.trigger(GenerationResetEvent(grid_entity));
-            if let Some(error_markers) = error_markers.as_mut() {
-                for marker in error_markers.iter() {
-                    marker_events.write(MarkerDespawnEvent::Marker(*marker));
-                }
-                error_markers.clear();
+        if is_reinitialized {
+            commands.trigger(GenerationResetEvent(entity));
+        }
+        if let Some(error_markers) = error_markers.as_mut() {
+            if is_reinitialized {
+                let old_markers = error_markers.drain(..);
+                marker_events.write_batch(old_markers.map(MarkerDespawnEvent::Marker));
+            }
+            let positions = failed_cells
+                .into_iter()
+                .filter_map(|index| grid.pos_from_index(index));
+            for position in positions {
+                let color = Color::Srgba(RED);
+                let marker = markers::spawn_marker(&mut commands, entity, color, position);
+                error_markers.push(marker);
             }
         }
-
-        if !nodes_to_spawn.is_empty() {
-            commands.trigger(NodesGeneratedEvent {
-                entity: grid_entity,
-                nodes: nodes_to_spawn,
-            });
+        if !cells.is_empty() {
+            commands.trigger(CellsGeneratedEvent { entity, cells });
         }
     }
 }
 
-fn step_generation<C: CartesianCoordinates>(
-    generator: &mut Generator<C, CartesianGrid<C>>,
-    gen_entity: Entity,
-    void_nodes: Option<&VoidNodes>,
-    generation_control: &mut ResMut<GenerationControl>,
+fn step_generation<C: CoordinateSystem>(
+    generator: &mut Generator<C, RegularGrid<C>>,
+    entity: Entity,
+    void_cells: Option<&VoidCells>,
+    generation_control: &mut GenerationControl,
 ) {
-    loop {
-        if !handle_reinitialization_and_continue(generation_control, generator) {
-            break;
-        }
-
-        let mut non_void_spawned = false;
-        match generator.select_and_propagate_collected() {
-            Ok((status, nodes_to_spawn)) => {
-                for grid_node in nodes_to_spawn {
-                    // We still collect the generated nodes here even though we don't really use them to spawn entities. We just check them for void nodes (for visualization purposes)
-                    non_void_spawned = match void_nodes {
-                        Some(void_nodes) => {
-                            !void_nodes.contains(&grid_node.model_instance.model_index)
-                        }
-                        None => true,
-                    };
-                }
-                match status {
-                    GenerationStatus::Ongoing => {}
-                    GenerationStatus::Done => {
-                        handle_generation_done(generation_control, generator, gen_entity, 1);
-                        break;
-                    }
-                }
+    while reinitialize_if_needed(generation_control, generator, entity) {
+        let (status, cells) = match generator.select_and_propagate_collected() {
+            Ok(step) => step,
+            Err(error) => {
+                handle_generation_error(generation_control, generator, entity, error);
+                return;
             }
-            Err(GeneratorError { node_index }) => {
-                handle_generation_error(generation_control, generator, gen_entity, node_index);
-                break;
-            }
+        };
+        if status == GenerationStatus::Done {
+            handle_generation_done(generation_control, generator, entity, 1);
+            return;
         }
-
-        // If we want to skip over void nodes, we keep looping until we spawn a non-void
-        if non_void_spawned | !generation_control.skip_void_nodes {
-            break;
+        let has_assets = |model| void_cells.is_none_or(|void_cells| !void_cells.contains(model));
+        let is_visible = cells
+            .iter()
+            .any(|cell| has_assets(&cell.model_instance.model_index));
+        if is_visible || !generation_control.skip_void_cells {
+            return;
         }
     }
 }

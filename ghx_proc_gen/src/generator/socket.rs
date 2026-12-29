@@ -1,398 +1,581 @@
-use std::collections::{HashMap, HashSet};
+//! Sockets, which say how the sides of the models connect.
+
+use std::collections::HashMap;
 
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
+use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
+use ghx_grid::rotation::{GridRotation, Rotation};
 
-use super::model::{ModelRotation, ModelTemplate, ALL_MODEL_ROTATIONS};
+use super::model::ModelTemplate;
+use super::rotation;
+use crate::RulesBuilderError;
 
-/// Id of a possible connection type
-pub(crate) type SocketId = u64;
-
-/// Used to create one or more [`Socket`]. Created sockets can then be used to define [`super::model::Model`] and
-/// define connections between them.
-#[derive(Clone)]
+/// Creates sockets, and the connections between them.
+///
+/// Two models can touch each other if a socket on the side of the first one is connected to a
+/// socket on the facing side of the second one. Connections go both ways. A socket is only
+/// connected to itself if you add this connection.
+///
+/// ```
+/// use ghx_proc_gen::generator::socket::SocketCollection;
+///
+/// let mut sockets = SocketCollection::new();
+/// let (grass, sand, water) = (sockets.create(), sockets.create(), sockets.create());
+/// // Sand touches everything. Water does not touch grass.
+/// sockets.add_connections([
+///     (sand, vec![grass, sand, water]),
+///     (grass, vec![grass]),
+///     (water, vec![water]),
+/// ]);
+/// ```
+#[derive(Clone, Debug, Default)]
 pub struct SocketCollection {
-    incremental_socket_index: u32,
+    sockets_count: u32,
+    requests: Vec<ConnectionRequest>,
+}
 
-    /// For uniqueness
-    uniques: HashMap<SocketId, HashSet<SocketId>>,
-    /// For determinism and sequential access
-    compatibles: HashMap<SocketId, Vec<SocketId>>,
+/// A connection to add when the rules are built. Only the rules have a coordinate system, which
+/// says which rotations exist.
+#[derive(Clone, Debug)]
+enum ConnectionRequest {
+    /// Connects two sockets that are not turned.
+    Fixed { from: Socket, to: Socket },
+    /// Connects `from` with each socket of `to`, for each rotation of the socket of `to`.
+    Rotated {
+        from: Socket,
+        /// How much more `from` is turned than the other socket.
+        relative_rotations: RelativeRotations,
+        to: Vec<Socket>,
+    },
+}
+
+#[derive(Clone, Debug)]
+enum RelativeRotations {
+    All,
+    Only(Vec<GridRotation>),
 }
 
 impl SocketCollection {
-    /// Creates a new [`SocketCollection`]
+    /// Creates an empty collection.
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            incremental_socket_index: 0,
-            uniques: HashMap::new(),
-            compatibles: HashMap::new(),
-        }
+        Self::default()
     }
 
-    /// Creates a new [`Socket`] in the collection and returns it
+    /// Creates a socket.
+    #[must_use]
     pub fn create(&mut self) -> Socket {
-        let socket = Socket::new(self.incremental_socket_index);
-        self.incremental_socket_index += 1;
+        let socket = Socket {
+            index: self.sockets_count,
+            rotation_index: 0,
+        };
+        self.sockets_count += 1;
         socket
     }
 
-    /// Adds a connection between two sockets. [`super::model::Model`] with sockets `from` can connect to model with
-    /// sockets `to` and vice versa.
-    ///
-    /// - There is **no** direction in the relation, adding a connection from`a` to `b` also adds a connection from `b` to `a`
-    /// - By default (until the connection is explicitly added), a socket is not "compatible" with itself.
-    /// ### Example
-    /// ```
-    /// use ghx_proc_gen::generator::socket::SocketCollection;
-    ///
-    /// let mut sockets = SocketCollection::new();
-    /// let a = sockets.create();
-    /// let b = sockets.create();
-    /// sockets.add_connection(a, vec![a, b]);
-    /// // `a` can be connected to `a` and `b`
-    /// // `b` can be connected to `a`
-    /// ```
-    pub fn add_connection<I>(&mut self, from: Socket, to: I) -> &mut Self
-    where
-        I: IntoIterator<Item = Socket>,
-    {
-        for to_socket in to.into_iter() {
-            self.register_connection(&from, &to_socket);
+    /// Connects the socket `from` with each socket of `to`.
+    pub fn add_connection(
+        &mut self,
+        from: Socket,
+        to: impl IntoIterator<Item = Socket>,
+    ) -> &mut Self {
+        for to in to {
+            self.requests.push(ConnectionRequest::Fixed { from, to });
         }
         self
     }
 
-    /// Same as `add_connection` but accept multiple connections definitions at the same time.
-    /// ### Example
-    /// ```
-    /// use ghx_proc_gen::generator::socket::SocketCollection;
-    ///
-    /// let mut sockets = SocketCollection::new();
-    /// let (a, b, c) = (sockets.create(), sockets.create(), sockets.create());
-    /// sockets.add_connections(vec![
-    ///     (a, vec![a, b]),
-    ///     (b, vec![c])
-    /// ]);
-    /// // `a` can be connected to `a` and `b`
-    /// // `b` can be connected to `a` and `c`
-    /// // `c` can be connected to `b`
-    /// ```
-    pub fn add_connections<I, J>(&mut self, connections: I) -> &mut Self
-    where
-        I: IntoIterator<Item = (Socket, J)>,
-        J: IntoIterator<Item = Socket>,
-    {
-        for (from, to_sockets) in connections.into_iter() {
-            for to in to_sockets.into_iter() {
-                self.register_connection(&from, &to);
-            }
+    /// Calls [`add_connection`](Self::add_connection) for each pair.
+    pub fn add_connections<T: IntoIterator<Item = Socket>>(
+        &mut self,
+        connections: impl IntoIterator<Item = (Socket, T)>,
+    ) -> &mut Self {
+        for (from, to) in connections {
+            self.add_connection(from, to);
         }
         self
     }
 
-    /// Adds a connection between all possible rotations of two sockets that are on the rotation axis of the [`super::Rules`]. [`super::model::Model`] with sockets `from` can connect to model with sockets `to` and vice versa.
+    /// Connects every rotation of the socket `from` with every rotation of each socket of `to`.
     ///
-    /// - There is **no** direction in the relation, adding a connection from`a` to `b` also adds a connection from `b` to `a`
-    /// - By default (until the connection is explicitly added), a socket is not "compatible" with itself.
-    /// ### Example
+    /// Use it for the sockets on the rotation axis of the rules, such as the top and the bottom of
+    /// a model. These sockets turn with their model.
+    /// [`add_connection`](Self::add_connection) only connects them when neither model is turned.
+    ///
     /// ```
-    /// use ghx_proc_gen::generator::{socket::{SocketCollection, SocketsCartesian3D}, model::ModelCollection};
+    /// use ghx_proc_gen::generator::model::ModelCollection;
+    /// use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian3D};
     ///
     /// let mut sockets = SocketCollection::new();
-    /// let (side_a, vertical_a) = (sockets.create(), sockets.create());
-    /// let (side_b, vertical_b) = (sockets.create(), sockets.create());
+    /// let (side, top, bottom) = (sockets.create(), sockets.create(), sockets.create());
     ///
-    /// // If Y+ is our rotation axis. We could have such models:
     /// let mut models = ModelCollection::new();
-    /// let model_a = models.create(SocketsCartesian3D::Simple {
-    ///     x_pos: side_a,
-    ///     x_neg: side_a,
-    ///     z_pos: side_a,
-    ///     z_neg: side_a,
-    ///     y_pos: vertical_a,
-    ///     y_neg: vertical_a,
-    /// }).with_all_rotations();
-    /// let model_b = models.create(SocketsCartesian3D::Simple {
-    ///     x_pos: side_b,
-    ///     x_neg: side_b,
-    ///     z_pos: side_b,
-    ///     z_neg: side_b,
-    ///     y_pos: vertical_b,
-    ///     y_neg: vertical_b,
-    /// }).with_all_rotations();
+    /// models
+    ///     .create(SocketsCartesian3D::Simple {
+    ///         x_pos: side,
+    ///         x_neg: side,
+    ///         z_pos: side,
+    ///         z_neg: side,
+    ///         y_pos: top,
+    ///         y_neg: bottom,
+    ///     })
+    ///     .with_all_rotations();
     ///
-    /// sockets.add_rotated_connection(vertical_a, vec![vertical_b]);
-    /// // `model_a` and `model_b` can now be stacked on top of each other (no matter their rotations)
-    /// // Note: here two `model_a` cannot be stacked on top of each other since `vertical_a` was not said to be connected to itself.
+    /// // The model can stand on itself, whatever the rotations of both.
+    /// sockets.add_rotated_connection(top, [bottom]);
     /// ```
-    pub fn add_rotated_connection(&mut self, from: Socket, to: Vec<Socket>) -> &mut Self {
-        for to_rotation in ALL_MODEL_ROTATIONS {
-            let to_rotated_sockets: Vec<Socket> =
-                to.iter().map(|s| s.rotated(*to_rotation)).collect();
-            for from_rot in ALL_MODEL_ROTATIONS {
-                let rotated_socket = from.rotated(*from_rot);
-                for to_socket in to_rotated_sockets.iter() {
-                    self.register_connection(&rotated_socket, to_socket);
-                }
-            }
+    pub fn add_rotated_connection(
+        &mut self,
+        from: Socket,
+        to: impl IntoIterator<Item = Socket>,
+    ) -> &mut Self {
+        self.requests.push(ConnectionRequest::Rotated {
+            from,
+            relative_rotations: RelativeRotations::All,
+            to: to.into_iter().collect(),
+        });
+        self
+    }
+
+    /// Calls [`add_rotated_connection`](Self::add_rotated_connection) for each pair.
+    pub fn add_rotated_connections<T: IntoIterator<Item = Socket>>(
+        &mut self,
+        connections: impl IntoIterator<Item = (Socket, T)>,
+    ) -> &mut Self {
+        for (from, to) in connections {
+            self.add_rotated_connection(from, to);
         }
         self
     }
 
-    /// Same as `add_rotated_connection` but accepts multiple connections definitions at the same time.
-    pub fn add_rotated_connections<I>(&mut self, connections: I) -> &mut Self
-    where
-        I: IntoIterator<Item = (Socket, Vec<Socket>)>,
-    {
-        for (from, to_sockets) in connections.into_iter() {
-            self.add_rotated_connection(from, to_sockets);
-        }
-        self
-    }
-
-    /// Similar to `add_rotated_connection` but with additional constraints.
+    /// Connects the sockets like [`add_rotated_connection`](Self::add_rotated_connection), but only
+    /// if `from` is turned by one of `relative_rotations` more than the other socket.
     ///
-    /// Adds a connection between only the specified `relative_rotations` of two sockets that are on the rotation axis
-    /// of the [`super::Rules`]. [`super::model::Model`] with sockets `from`, with a given relative rotation to socket
-    /// `to`, can connect to model with sockets `to` (and vice versa with the opposite relative rotation).
+    /// For example, `CartesianRotation::Rot90` connects them if the model of `from` is turned by
+    /// 90° more than the other model, whatever the rotation of the other model.
     ///
-    /// `relative_rotations` should be defined with regard to rotation [`ModelRotation::Rot0`] of `to`. So a value of
-    /// [`ModelRotation::Rot90`] in `relative_rotations` means that a `from` socket can be connected to a `to` socket if
-    /// and only if the `from` socket is rotated 90° more than the `to` socket, no matter their absolute rotations.
-    ///
-    /// - There is **no** direction in the relation, adding a connection from`a` to `b` also adds a connection from `b`
-    ///   to `a` (here with the opposite relative rotation)
-    /// - By default (until the connection is explicitly added), a socket is not "compatible" with itself.
+    /// Use the rotations of the coordinate system of the rules, such as `HexRotation` for a hex
+    /// grid. Otherwise, the rules cannot be built.
     pub fn add_constrained_rotated_connection(
         &mut self,
         from: Socket,
-        mut relative_rotations: Vec<ModelRotation>,
-        to: Vec<Socket>,
+        relative_rotations: impl IntoIterator<Item = impl Into<GridRotation>>,
+        to: impl IntoIterator<Item = Socket>,
     ) -> &mut Self {
-        for to_rotation in ALL_MODEL_ROTATIONS {
-            let to_rotated_sockets: Vec<Socket> =
-                to.iter().map(|s| s.rotated(*to_rotation)).collect();
-            for from_rotation in relative_rotations.iter_mut() {
-                let from_rotated_socket = from.rotated(*from_rotation);
-                for to_socket in to_rotated_sockets.iter() {
-                    self.register_connection(&from_rotated_socket, to_socket);
-                }
-                *from_rotation = from_rotation.next();
-            }
-        }
+        let relative_rotations: Vec<GridRotation> =
+            relative_rotations.into_iter().map(Into::into).collect();
+        self.requests.push(ConnectionRequest::Rotated {
+            from,
+            relative_rotations: RelativeRotations::Only(relative_rotations),
+            to: to.into_iter().collect(),
+        });
         self
     }
 
-    fn register_connection_half(&mut self, from: &Socket, to: &Socket) {
-        // TODO Decide if we check for existence
-        let connectable_sockets = self.uniques.entry(from.id()).or_default();
+    /// Creates the connections of the rotations that exist in the coordinate system `C`.
+    pub(super) fn connections<C: CoordinateSystem>(
+        &self,
+    ) -> Result<Connections, RulesBuilderError> {
+        let mut connections = Connections::default();
+        for request in &self.requests {
+            match request {
+                &ConnectionRequest::Fixed { from, to } => connections.connect(from, to),
+                ConnectionRequest::Rotated {
+                    from,
+                    relative_rotations,
+                    to,
+                } => {
+                    // The order of the connections changes what a seed generates.
+                    for &to_rotation in C::Rotation::ALL {
+                        for from_rotation in relative_rotations.rotations_of_from(to_rotation)? {
+                            let from = from.rotated(from_rotation);
+                            for to in to {
+                                connections.connect(from, to.rotated(to_rotation));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(connections)
+    }
 
-        if connectable_sockets.insert(to.id()) {
-            self.compatibles.entry(from.id()).or_default().push(to.id());
+    pub(super) fn is_empty(&self) -> bool {
+        self.sockets_count == 0
+    }
+}
+
+impl RelativeRotations {
+    /// Returns the rotations of the socket `from` that fit with this rotation of the other one.
+    fn rotations_of_from<R: Rotation>(&self, to_rotation: R) -> Result<Vec<R>, RulesBuilderError> {
+        match self {
+            Self::All => Ok(R::ALL.to_vec()),
+            Self::Only(rotations) => rotations
+                .iter()
+                .map(|&rotation| {
+                    let relative: R = rotation::from_grid_rotation(rotation)
+                        .ok_or(RulesBuilderError::InvalidRotation(rotation))?;
+                    Ok(relative.rotated(to_rotation))
+                })
+                .collect(),
         }
     }
+}
 
-    fn register_connection(&mut self, from: &Socket, to: &Socket) {
-        self.register_connection_half(from, to);
-        self.register_connection_half(to, from);
+/// The sockets connected to each socket, in the order in which they were connected.
+#[derive(Default)]
+pub(super) struct Connections(HashMap<Socket, Vec<Socket>>);
+
+impl Connections {
+    /// Returns the sockets connected to `socket`.
+    pub(super) fn of(&self, socket: Socket) -> &[Socket] {
+        self.0.get(&socket).map_or(&[], Vec::as_slice)
     }
 
-    pub(crate) fn get_compatibles(&self, socket: SocketId) -> Option<&Vec<SocketId>> {
-        self.compatibles.get(&socket)
+    fn connect(&mut self, from: Socket, to: Socket) {
+        self.connect_one_way(from, to);
+        self.connect_one_way(to, from);
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.incremental_socket_index == 0
+    fn connect_one_way(&mut self, from: Socket, to: Socket) {
+        let connected_sockets = self.0.entry(from).or_default();
+        if !connected_sockets.contains(&to) {
+            connected_sockets.push(to);
+        }
     }
 }
 
-impl Default for SocketCollection {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[derive(Clone, Copy, Eq, PartialEq, Debug)]
-/// Defines a contact point of a [`super::model::Model`]. Each model may have none or multiple socket(s) on
-/// each of his sides.
+/// A type of connection on a side of a model. A side can have several sockets, or none.
 ///
-/// Relations between sockets are not defined on the socket nor on the model but rather in a [`SocketCollection`].
+/// Create it with [`SocketCollection::create`]. The collection also says which sockets connect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Socket {
-    /// Index of the socket. Always unique, except for rotated sockets on the rotation axis which share the same
-    /// `socket_index`
-    socket_index: u32,
-    /// Internal index which defines the rotation of the socket. Always [`ModelRotation::Rot0`] for sockets that are
-    /// not on the rotation axis of the [`crate::generator::Rules`]
-    rot: ModelRotation,
+    index: u32,
+    /// The rotation of the model, for a socket on the rotation axis. Otherwise, no rotation. It is
+    /// an index in [`Rotation::ALL`], because a socket has no coordinate system.
+    rotation_index: usize,
 }
 
 impl Socket {
-    pub(crate) fn new(socket_index: u32) -> Self {
+    pub(super) fn rotated<R: Rotation>(self, by: R) -> Self {
+        let rotation = R::ALL.get(self.rotation_index).copied().unwrap_or_default();
         Self {
-            socket_index,
-            rot: ModelRotation::Rot0,
+            rotation_index: rotation.rotated(by).index(),
+            ..self
         }
-    }
-
-    pub(crate) fn id(&self) -> SocketId {
-        self.socket_index as u64 + ((self.rot.index() as u64) << 32)
-    }
-
-    pub(crate) fn rotated(&self, rotation: ModelRotation) -> Socket {
-        let mut rotated_socket = *self;
-        rotated_socket.rot = rotated_socket.rot.rotated(rotation);
-        rotated_socket
-    }
-
-    pub(crate) fn rotate(&mut self, rotation: ModelRotation) {
-        self.rot.rotate(rotation);
     }
 }
 
-/// Sockets for a model to be used in a 2d cartesian grid.
+/// The sockets of a model for a 2D square grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SocketsCartesian2D {
-    /// The model has only 1 socket, and its is the same in all directions.
+    /// The same socket on every side.
     Mono(Socket),
-    /// The model has 1 socket per side.
+    /// One socket on each side.
     Simple {
-        /// socket on the x+ side
+        /// The socket on the X+ side.
         x_pos: Socket,
-        /// socket on the x- side
+        /// The socket on the X- side.
         x_neg: Socket,
-        /// socket on the y+ side
+        /// The socket on the Y+ side.
         y_pos: Socket,
-        /// socket on the y- side
+        /// The socket on the Y- side.
         y_neg: Socket,
     },
-    /// The model has multiple sockets per side.
+    /// Any number of sockets on each side.
     Multiple {
-        /// sockets on the x+ side
+        /// The sockets on the X+ side.
         x_pos: Vec<Socket>,
-        /// sockets on the x- side
+        /// The sockets on the X- side.
         x_neg: Vec<Socket>,
-        /// sockets on the y+ side
+        /// The sockets on the Y+ side.
         y_pos: Vec<Socket>,
-        /// sockets on the y- side
+        /// The sockets on the Y- side.
         y_neg: Vec<Socket>,
     },
 }
 
-impl From<SocketsCartesian2D> for Vec<Vec<Socket>> {
-    fn from(val: SocketsCartesian2D) -> Self {
-        match val {
-            SocketsCartesian2D::Mono(socket) => vec![vec![socket]; 4],
-            SocketsCartesian2D::Simple {
+impl SocketsCartesian2D {
+    /// Creates a template with these sockets, the default weight and no rotation.
+    #[must_use]
+    pub fn into_template(self) -> ModelTemplate<Cartesian2D> {
+        // The sides are in the order of the directions of `Cartesian2D`.
+        let sockets = match self {
+            Self::Mono(socket) => vec![vec![socket]; 4],
+            Self::Simple {
                 x_pos,
-                y_pos,
                 x_neg,
+                y_pos,
                 y_neg,
             } => {
                 vec![vec![x_pos], vec![y_pos], vec![x_neg], vec![y_neg]]
             }
-            SocketsCartesian2D::Multiple {
+            Self::Multiple {
                 x_pos,
-                y_pos,
                 x_neg,
+                y_pos,
                 y_neg,
-            } => {
-                vec![x_pos, y_pos, x_neg, y_neg]
-            }
-        }
+            } => vec![x_pos, y_pos, x_neg, y_neg],
+        };
+        ModelTemplate::new(sockets)
     }
 }
 
-impl SocketsCartesian2D {
-    /// Creates a [`ModelTemplate`] from its sockets definition, with default values for the other members: weight is [`super::model::DEFAULT_MODEL_WEIGHT`] and the model will not be rotated.
-    pub fn to_template(self) -> ModelTemplate<Cartesian2D> {
-        ModelTemplate::<Cartesian2D>::new(self)
-    }
-}
 impl From<SocketsCartesian2D> for ModelTemplate<Cartesian2D> {
-    fn from(val: SocketsCartesian2D) -> Self {
-        val.to_template()
+    fn from(sockets: SocketsCartesian2D) -> Self {
+        sockets.into_template()
     }
 }
 
-/// Sockets for a model to be used in a 3d cartesian grid.
+/// The sockets of a model for a 3D square grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SocketsCartesian3D {
-    /// The model has only 1 socket, and its is the same in all directions.
+    /// The same socket on every side.
     Mono(Socket),
-    /// The model has 1 socket per side.
+    /// One socket on each side.
     Simple {
-        /// socket on the x+ side
+        /// The socket on the X+ side.
         x_pos: Socket,
-        /// socket on the x- side
+        /// The socket on the X- side.
         x_neg: Socket,
-        /// socket on the z+ side
+        /// The socket on the Z+ side.
         z_pos: Socket,
-        /// socket on the z- side
+        /// The socket on the Z- side.
         z_neg: Socket,
-        /// socket on the y+ side
+        /// The socket on the Y+ side.
         y_pos: Socket,
-        /// socket on the y- side
+        /// The socket on the Y- side.
         y_neg: Socket,
     },
-    /// The model has multiple sockets per side.
+    /// Any number of sockets on each side.
     Multiple {
-        /// sockets on the x+ side
+        /// The sockets on the X+ side.
         x_pos: Vec<Socket>,
-        /// sockets on the x- side
+        /// The sockets on the X- side.
         x_neg: Vec<Socket>,
-        /// sockets on the z+ side
+        /// The sockets on the Z+ side.
         z_pos: Vec<Socket>,
-        /// sockets on the z- side
+        /// The sockets on the Z- side.
         z_neg: Vec<Socket>,
-        /// sockets on the y+ side
+        /// The sockets on the Y+ side.
         y_pos: Vec<Socket>,
-        /// sockets on the y- side
+        /// The sockets on the Y- side.
         y_neg: Vec<Socket>,
     },
 }
 
-impl From<SocketsCartesian3D> for Vec<Vec<Socket>> {
-    fn from(val: SocketsCartesian3D) -> Self {
-        match val {
-            SocketsCartesian3D::Mono(socket) => vec![vec![socket]; 6],
-            SocketsCartesian3D::Simple {
+impl SocketsCartesian3D {
+    /// Creates a template with these sockets, the default weight and no rotation.
+    #[must_use]
+    pub fn into_template(self) -> ModelTemplate<Cartesian3D> {
+        // The sides are in the order of the directions of `Cartesian3D`.
+        let sockets = match self {
+            Self::Mono(socket) => vec![vec![socket]; 6],
+            Self::Simple {
                 x_pos,
-                y_pos,
                 x_neg,
-                y_neg,
                 z_pos,
                 z_neg,
-            } => {
-                vec![
-                    vec![x_pos],
-                    vec![y_pos],
-                    vec![x_neg],
-                    vec![y_neg],
-                    vec![z_pos],
-                    vec![z_neg],
-                ]
-            }
-            SocketsCartesian3D::Multiple {
-                x_pos,
                 y_pos,
-                x_neg,
                 y_neg,
+            } => vec![
+                vec![x_pos],
+                vec![y_pos],
+                vec![x_neg],
+                vec![y_neg],
+                vec![z_pos],
+                vec![z_neg],
+            ],
+            Self::Multiple {
+                x_pos,
+                x_neg,
                 z_pos,
                 z_neg,
+                y_pos,
+                y_neg,
             } => {
                 vec![x_pos, y_pos, x_neg, y_neg, z_pos, z_neg]
             }
-        }
+        };
+        ModelTemplate::new(sockets)
     }
 }
 
 impl From<SocketsCartesian3D> for ModelTemplate<Cartesian3D> {
-    fn from(val: SocketsCartesian3D) -> Self {
-        val.to_template()
+    fn from(sockets: SocketsCartesian3D) -> Self {
+        sockets.into_template()
     }
 }
 
-impl SocketsCartesian3D {
-    /// Creates a [`ModelTemplate`] from its sockets definition, with default values for the other members: weight is [`super::model::DEFAULT_MODEL_WEIGHT`] and the model will not be rotated.
-    pub fn to_template(self) -> ModelTemplate<Cartesian3D> {
-        ModelTemplate::<Cartesian3D>::new(self)
+/// The sockets of a model for a 2D hex grid. The sides have the names of the directions of
+/// [`HexDirection`](ghx_grid::hex::direction::HexDirection).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SocketsHex2D {
+    /// The same socket on every side.
+    Mono(Socket),
+    /// One socket on each side.
+    Simple {
+        /// The socket on the side `Side0`.
+        side0: Socket,
+        /// The socket on the side `Side1`.
+        side1: Socket,
+        /// The socket on the side `Side2`.
+        side2: Socket,
+        /// The socket on the side `Side3`.
+        side3: Socket,
+        /// The socket on the side `Side4`.
+        side4: Socket,
+        /// The socket on the side `Side5`.
+        side5: Socket,
+    },
+    /// Any number of sockets on each side.
+    Multiple {
+        /// The sockets on the side `Side0`.
+        side0: Vec<Socket>,
+        /// The sockets on the side `Side1`.
+        side1: Vec<Socket>,
+        /// The sockets on the side `Side2`.
+        side2: Vec<Socket>,
+        /// The sockets on the side `Side3`.
+        side3: Vec<Socket>,
+        /// The sockets on the side `Side4`.
+        side4: Vec<Socket>,
+        /// The sockets on the side `Side5`.
+        side5: Vec<Socket>,
+    },
+}
+
+impl SocketsHex2D {
+    /// Creates a template with these sockets, the default weight and no rotation.
+    #[must_use]
+    pub fn into_template(self) -> ModelTemplate<Hex2D> {
+        // The sides are in the order of the directions of `Hex2D`.
+        let sockets = match self {
+            Self::Mono(socket) => vec![vec![socket]; 6],
+            Self::Simple {
+                side0,
+                side1,
+                side2,
+                side3,
+                side4,
+                side5,
+            } => vec![
+                vec![side0],
+                vec![side1],
+                vec![side2],
+                vec![side3],
+                vec![side4],
+                vec![side5],
+            ],
+            Self::Multiple {
+                side0,
+                side1,
+                side2,
+                side3,
+                side4,
+                side5,
+            } => vec![side0, side1, side2, side3, side4, side5],
+        };
+        ModelTemplate::new(sockets)
+    }
+}
+
+impl From<SocketsHex2D> for ModelTemplate<Hex2D> {
+    fn from(sockets: SocketsHex2D) -> Self {
+        sockets.into_template()
+    }
+}
+
+/// The sockets of a model for a 3D hex grid. The sides have the names of the directions of
+/// [`HexDirection`](ghx_grid::hex::direction::HexDirection).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SocketsHex3D {
+    /// The same socket on every side, on the top and on the bottom.
+    Mono(Socket),
+    /// One socket on each side, on the top and on the bottom.
+    Simple {
+        /// The socket on the side `Side0`.
+        side0: Socket,
+        /// The socket on the side `Side1`.
+        side1: Socket,
+        /// The socket on the side `Side2`.
+        side2: Socket,
+        /// The socket on the side `Side3`.
+        side3: Socket,
+        /// The socket on the side `Side4`.
+        side4: Socket,
+        /// The socket on the side `Side5`.
+        side5: Socket,
+        /// The socket on the top.
+        up: Socket,
+        /// The socket on the bottom.
+        down: Socket,
+    },
+    /// Any number of sockets on each side, on the top and on the bottom.
+    Multiple {
+        /// The sockets on the side `Side0`.
+        side0: Vec<Socket>,
+        /// The sockets on the side `Side1`.
+        side1: Vec<Socket>,
+        /// The sockets on the side `Side2`.
+        side2: Vec<Socket>,
+        /// The sockets on the side `Side3`.
+        side3: Vec<Socket>,
+        /// The sockets on the side `Side4`.
+        side4: Vec<Socket>,
+        /// The sockets on the side `Side5`.
+        side5: Vec<Socket>,
+        /// The sockets on the top.
+        up: Vec<Socket>,
+        /// The sockets on the bottom.
+        down: Vec<Socket>,
+    },
+}
+
+impl SocketsHex3D {
+    /// Creates a template with these sockets, the default weight and no rotation.
+    #[must_use]
+    pub fn into_template(self) -> ModelTemplate<Hex3D> {
+        // The sides are in the order of the directions of `Hex3D`.
+        let sockets = match self {
+            Self::Mono(socket) => vec![vec![socket]; 8],
+            Self::Simple {
+                side0,
+                side1,
+                side2,
+                side3,
+                side4,
+                side5,
+                up,
+                down,
+            } => vec![
+                vec![side0],
+                vec![side1],
+                vec![side2],
+                vec![side3],
+                vec![side4],
+                vec![side5],
+                vec![up],
+                vec![down],
+            ],
+            Self::Multiple {
+                side0,
+                side1,
+                side2,
+                side3,
+                side4,
+                side5,
+                up,
+                down,
+            } => vec![side0, side1, side2, side3, side4, side5, up, down],
+        };
+        ModelTemplate::new(sockets)
+    }
+}
+
+impl From<SocketsHex3D> for ModelTemplate<Hex3D> {
+    fn from(sockets: SocketsHex3D) -> Self {
+        sockets.into_template()
     }
 }

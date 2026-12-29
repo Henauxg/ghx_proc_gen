@@ -1,28 +1,25 @@
 use std::f32::consts::PI;
 
-use bevy::{
-    camera_controller::free_camera::{FreeCamera, FreeCameraPlugin},
-    color::palettes::css::{GRAY, ORANGE_RED},
-    light::DirectionalLightShadowMap,
-    log::LogPlugin,
-    prelude::*,
-};
+use bevy::camera_controller::free_camera::{FreeCamera, FreeCameraPlugin};
+use bevy::color::palettes::css::{GRAY, ORANGE_RED};
+use bevy::light::DirectionalLightShadowMap;
+use bevy::log::LogPlugin;
+use bevy::prelude::*;
 
-use bevy_examples::{
-    anim::SpawningScaleAnimation, plugin::ProcGenExamplesPlugin, utils::load_assets,
-};
-use bevy_ghx_proc_gen::{
-    bevy_ghx_grid::debug_plugin::{view::DebugGridView, DebugGridView3dBundle},
-    debug_plugin::generation::{GenerationControl, GenerationViewMode},
-    proc_gen::{
-        generator::{
-            builder::GeneratorBuilder, node_heuristic::NodeSelectionHeuristic, rules::RulesBuilder,
-            ModelSelectionHeuristic, RngMode,
-        },
-        ghx_grid::cartesian::{coordinates::Cartesian3D, grid::CartesianGrid},
-    },
-    spawner_plugin::NodesSpawner,
-};
+use bevy_examples::anim::SpawningScaleAnimation;
+use bevy_examples::plugin::ProcGenExamplesPlugin;
+use bevy_examples::utils::load_assets;
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::view::DebugGridView;
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::DebugGridView3dBundle;
+use bevy_ghx_proc_gen::debug_plugin::generation::{GenerationControl, GenerationViewMode};
+use bevy_ghx_proc_gen::proc_gen::generator::builder::GeneratorBuilder;
+use bevy_ghx_proc_gen::proc_gen::generator::cell_heuristic::CellSelectionHeuristic;
+use bevy_ghx_proc_gen::proc_gen::generator::rules::RulesBuilder;
+use bevy_ghx_proc_gen::proc_gen::generator::{ModelSelectionHeuristic, RngMode};
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid_data::GridData;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
+use bevy_ghx_proc_gen::spawner_plugin::CellsSpawner;
 
 use rand::Rng;
 use rules::{RotationRandomizer, ScaleRandomizer, WindRotation};
@@ -35,8 +32,8 @@ mod rules;
 /// Modify this value to control the way the generation is visualized
 const GENERATION_VIEW_MODE: GenerationViewMode = GenerationViewMode::Final;
 
-/// Modify to visualize void nodes with a transparent asset
-const SEE_VOID_NODES: bool = false;
+/// Modify to visualize void cells with a transparent asset
+const SEE_VOID_CELLS: bool = false;
 
 /// Modify these values to control the map size.
 const GRID_HEIGHT: u32 = 6;
@@ -47,8 +44,8 @@ const GRID_Z: u32 = 30;
 const ASSETS_PATH: &str = "canyon";
 /// Size of a block in world units
 const BLOCK_SIZE: f32 = 1.;
-/// Size of a grid node in world units
-const NODE_SIZE: Vec3 = Vec3::splat(BLOCK_SIZE);
+/// Size of a grid cell in world units
+const CELL_SIZE: Vec3 = Vec3::splat(BLOCK_SIZE);
 
 const ASSETS_SCALE_FACTOR: f32 = BLOCK_SIZE / 2.;
 const ASSETS_SCALE: Vec3 = Vec3::splat(ASSETS_SCALE_FACTOR);
@@ -105,7 +102,7 @@ fn setup_scene(mut commands: Commands) {
     ));
 }
 
-fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) -> Result {
     let (
         void_instance,
         sand_instance,
@@ -117,21 +114,19 @@ fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) {
     ) = rules_and_assets();
 
     // Create generator
-    let rules = RulesBuilder::new_cartesian_3d(models, socket_collection)
-        .build()
-        .unwrap();
-    let grid = CartesianGrid::new_cartesian_3d(GRID_X, GRID_HEIGHT, GRID_Z, false, false, false);
+    let rules = RulesBuilder::new_cartesian_3d(models, socket_collection).build()?;
+    let grid = RegularGrid::new_cartesian_3d(GRID_X, GRID_HEIGHT, GRID_Z);
 
-    let mut initial_constraints = grid.new_grid_data(None);
-    // Force void nodes on the upmost layer
+    let mut initial_constraints = GridData::from_fn(grid.clone(), |_| None);
+    // Force void cells on the upmost layer
     let void_ref = Some(void_instance);
     initial_constraints.set_all_y(GRID_HEIGHT - 1, void_ref);
-    // Force void nodes on the grid's "borders"
+    // Force void cells on the grid's "borders"
     initial_constraints.set_all_x(0, void_ref);
     initial_constraints.set_all_x(GRID_X - 1, void_ref);
     initial_constraints.set_all_z(0, void_ref);
     initial_constraints.set_all_z(GRID_Z - 1, void_ref);
-    // Force sand nodes on the grid's "borders" ground
+    // Force sand cells on the grid's "borders" ground
     let sand_ref = Some(sand_instance);
     initial_constraints.set_all_xy(0, 0, sand_ref);
     initial_constraints.set_all_xy(GRID_X - 1, 0, sand_ref);
@@ -141,25 +136,24 @@ fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) {
     let water_ref = Some(water_instance);
     for x in 2 * GRID_X / 5..3 * GRID_X / 5 {
         for z in 2 * GRID_Z / 5..3 * GRID_Z / 5 {
-            *initial_constraints.get_3d_mut(x, 0, z) = water_ref;
+            let _ = initial_constraints.set((x, 0, z), water_ref);
         }
     }
     // We could hope for a water bridge, or force one !
-    *initial_constraints.get_3d_mut(GRID_X / 2, GRID_HEIGHT / 2, GRID_Z / 2) =
-        Some(bridge_instance);
+    let centre = (GRID_X / 2, GRID_HEIGHT / 2, GRID_Z / 2);
+    let _ = initial_constraints.set(centre, Some(bridge_instance));
 
     let mut gen_builder = GeneratorBuilder::new()
         .with_rules(rules)
         .with_grid(grid.clone())
         .with_max_retry_count(50)
         .with_rng(RngMode::RandomSeed)
-        .with_node_heuristic(NodeSelectionHeuristic::MinimumEntropy)
+        .with_cell_heuristic(CellSelectionHeuristic::MinimumEntropy)
         .with_model_heuristic(ModelSelectionHeuristic::WeightedProbability)
-        // There are other methods to initialize the generation. See with_initial_nodes
-        .with_initial_grid(initial_constraints)
-        .unwrap();
+        // There are other methods to initialize the generation. See with_initial_cells
+        .with_initial_grid(initial_constraints)?;
     let observer = gen_builder.add_queued_observer();
-    let generator = gen_builder.build().unwrap();
+    let generator = gen_builder.build()?;
 
     // Load assets
     let models_assets =
@@ -173,23 +167,27 @@ fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) {
         }),
         grid,
         generator,
-        NodesSpawner::new(
+        CellsSpawner::new(
             models_assets,
-            NODE_SIZE,
+            CELL_SIZE,
             // We spawn assets with a scale of 0 since we animate their scale in the examples
             Vec3::ZERO,
         ),
         observer,
         DebugGridView3dBundle {
-            view: DebugGridView::new(false, true, Color::Srgba(GRAY), NODE_SIZE),
+            view: DebugGridView {
+                display_grid: false,
+                ..DebugGridView::new(Color::Srgba(GRAY), CELL_SIZE)
+            },
             ..default()
         },
     ));
 
     commands.insert_resource(GenerationControl {
         pause_on_error: false,
-        ..Default::default()
+        ..default()
     });
+    Ok(())
 }
 
 fn main() {

@@ -1,0 +1,7 @@
+# chessboard
+tries: 1, seed: 1
+1r0 0r0 1r0 0r0 1r0 0r0
+0r0 1r0 0r0 1r0 0r0 1r0
+1r0 0r0 1r0 0r0 1r0 0r0
+0r0 1r0 0r0 1r0 0r0 1r0
+1r0 0r0 1r0 0r0 1r0 0r0

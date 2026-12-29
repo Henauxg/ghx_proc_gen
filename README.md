@@ -7,7 +7,7 @@
 
 </div>
 
-A Rust library for 2D & 3D procedural generation with **Model synthesis/Wave function Collapse**, also available for the [`Bevy`](https://github.com/bevyengine/bevy) engine.
+A Rust library for 2D & 3D procedural generation on **square and hex grids** with **Model synthesis/Wave function Collapse**, also available for the [`Bevy`](https://github.com/bevyengine/bevy) engine.
 
 <div align="center">
 
@@ -15,82 +15,80 @@ A Rust library for 2D & 3D procedural generation with **Model synthesis/Wave fun
 
 </div>
 
-With Model synthesis/Wave function Collapse, **adjacency constraints** are provided as an input to the algorithm, and internally, a solver (AC-4 in this case), will try to generate a solution with satisfies those constraints.
+With Model synthesis/Wave function Collapse, **adjacency constraints** are provided as an input to the algorithm, and internally, a solver (AC-4 in this case), will try to generate a solution which satisfies those constraints.
 
-Altough it can be applied to do texture synthesis (mainly with bitmaps), `ghx_proc_gen` focuses more on grid-based use-cases such as terrain or structures generation with the following goals of being:
+Although it can be applied to do texture synthesis (mainly with bitmaps), `ghx_proc_gen` focuses more on grid-based use-cases such as terrain or structures generation with the following goals of being:
 - Fast. As much as possible, the core of the algorithm is implemented to be fast; if and when an API operation may hurt performances, this will be clearly visible.
 - Output format agnostic. Models are just numbers in the core algorithm, and how you interpret them in the generator's results is up to you (3d objects, 2d sprites, texts, colors, ...).
 - Ergonomic
-- Well documented (`#![warn(missing_docs)]`)
+- Well documented
 
 # Quickstart
 
-```
+```sh
 cargo add ghx_proc_gen
 ```
 
-The building pieces of a generation are called `Models`, and adjacency constraints are defined with `Socket`. Every model has **one or more** socket on each of his sides.
+The building pieces of a generation are called `Models`, and adjacency constraints are defined with `Sockets`. Every model has **one or more** sockets on each of its sides.
 
-Connections are defined between sockets, and allows models with connected sockets on opposite sides to be neighbours.
+Connections are defined between sockets. Two models can be neighbours if the sockets on the sides that touch each other are connected.
 
 Let's build a chessboard pattern:
 
-1) Start by creating `Rules` for the algorithm:
 ```rust
-  // A SocketCollection is what we use to create sockets and define their connections
-  let mut sockets = SocketCollection::new();
-  // For this example, we will only need two sockets
-  let (white, black) = (sockets.create(), sockets.create());
+use std::error::Error;
 
-  // With the following, a `white` socket can connect to a `black` socket and vice-versa
-  sockets.add_connection(white, vec![black]);
+use ghx_proc_gen::generator::builder::GeneratorBuilder;
+use ghx_proc_gen::generator::model::ModelCollection;
+use ghx_proc_gen::generator::rules::RulesBuilder;
+use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
-  let mut models = ModelCollection::<Cartesian2D>::new();
-  // We define 2 very simple models: a white tile model with the `white` socket on each side
-  // and a black tile model with the `black` socket on each side
-  models.create(SocketsCartesian2D::Mono(white));
-  // We keep the black model for later
-  let black_model = models.create(SocketsCartesian2D::Mono(black)).clone();
+fn main() -> Result<(), Box<dyn Error>> {
+    // 1) Create the `Rules`.
+    // The collection creates the sockets, and says which ones connect.
+    let mut sockets = SocketCollection::new();
+    let (white, black) = (sockets.create(), sockets.create());
+    // A white socket only connects to a black one, and the other way around.
+    sockets.add_connection(white, [black]);
 
-  // We give the models and socket collection to a RulesBuilder and get our Rules
-  let rules = RulesBuilder::new_cartesian_2d(models, sockets).build().unwrap();
+    // A white tile has a white socket on each side, and a black tile has a black one.
+    let mut models = ModelCollection::new();
+    models.create(SocketsCartesian2D::Mono(white));
+    let black_tile = models.create(SocketsCartesian2D::Mono(black)).clone();
+
+    let rules = RulesBuilder::new_cartesian_2d(models, sockets).build()?;
+
+    // 2) Create a grid of 8x8 cells.
+    let grid = RegularGrid::new_cartesian_2d(8, 8);
+
+    // 3) Create a `Generator`. The builder has more options.
+    let mut generator = GeneratorBuilder::new()
+        .with_rules(rules)
+        .with_grid(grid)
+        // The bottom left tile of a chessboard is black.
+        .with_initial_cells([((0, 0), black_tile)])?
+        .build()?;
+
+    // 4) Generate the whole grid at once. `select_and_propagate` does it step by step.
+    let (_, chessboard) = generator.generate_grid()?;
+
+    // Print it. Row 0 is at the bottom.
+    let grid = chessboard.grid();
+    for y in (0..grid.size_y()).rev() {
+        for x in 0..grid.size_x() {
+            let icon = match chessboard.get((x, y)) {
+                Some(tile) if tile.model_index.get() == 0 => "◻\u{FE0F} ",
+                _ => "⬛",
+            };
+            print!("{icon}");
+        }
+        println!();
+    }
+    Ok(())
+}
 ```
 
-2) Create a `GridDefinition`:
-```rust
-  // Like a chessboard, let's do an 8x8 2d grid
-  let grid = CartesianGrid::new_cartesian_2d(8, 8, false, false);
-```
-
-3) Create a `Generator` :
-```rust
-  // There many more parameters you can tweak on a Generator before building it, explore the API.
-  let mut generator = GeneratorBuilder::new()
-      .with_rules(rules)
-      .with_grid(grid)
-      // Let's ensure that we make a chessboard, with a black square bottom-left
-     .with_initial_nodes(vec![(CartesianPosition::new_xy(0, 0), black_model)])unwrap()
-      .build()
-      .unwrap();
-```
-
-4) Get a result:
-```rust
-  // Here we directly generate the whole grid, and ask for the result to be returned.
-  // The generation could also be done iteratively via `generator.select_and_propagate()`, or the results could be obtained through an `Observer`
-  let chess_pattern = generator.generate_collected().unwrap();
-```
-
-By simply printing the results in a terminal we obtain:
-```rust
-  let icons = vec!["◻️ ", "⬛"];
-  for y in 0..chess_pattern.grid().size_y() {
-      for x in 0..chess_pattern.grid().size_x() {
-        print!("{}", icons[chess_pattern.get_2d(x, y).model_index]);
-      }
-      println!();
-  }
-```
 <p align="center">
   <img alt="chess_board_pattern" src="docs/assets/chess_board_pattern.png">
 </p>
@@ -99,36 +97,62 @@ For more information, check out the main [crate documentation](https://docs.rs/g
 
 # More details on the API
 
+### Square and hex grids
+---
+
+The coordinate system of the grid decides which sides a model has and how it can turn:
+
+| Grid | Rules | Sockets | Sides | Rotations |
+| --- | --- | --- | --- | --- |
+| `RegularGrid::new_cartesian_2d` | `RulesBuilder::new_cartesian_2d` | `SocketsCartesian2D` | 4 | `CartesianRotation`, in steps of 90° |
+| `RegularGrid::new_cartesian_3d` | `RulesBuilder::new_cartesian_3d` | `SocketsCartesian3D` | 6 | `CartesianRotation`, in steps of 90° |
+| `RegularGrid::new_hex_2d` | `RulesBuilder::new_hex_2d` | `SocketsHex2D` | 6 | `HexRotation`, in steps of 60° |
+| `RegularGrid::new_hex_3d` | `RulesBuilder::new_hex_3d` | `SocketsHex3D` | 8 | `HexRotation`, in steps of 60° |
+
+The grids and the rotations come from [`ghx_grid`](https://github.com/Henauxg/ghx_grid), which this crate exports.
+
+On a hex grid, the fields `side0` to `side5` are the sockets around the cell. `side0` is on the right, and the next ones follow counter-clockwise. In 3D, a model also has the sides `up` and `down`.
+
 ### Model variations
 ---
-To facilitate the rules-definition step, some models variations can be created for you automatically. This will take care of rotating all the model `sockets` properly.
+A model can be allowed to turn. The rules then create a variation of the model for each of its rotations, and turn its sockets.
 
-Let's take this rope-bridge model as an example: 
+Let's take this rope-bridge model as an example:
 <p align="center"><img alt="bridge" src="docs/assets/bridge.png"></p>
 
 ```rust
-  let bridge_model = SocketsCartesian3D::Simple {
+use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian3D};
+use ghx_proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+
+let mut sockets = SocketCollection::new();
+let (bridge, bridge_side) = (sockets.create(), sockets.create());
+let (bridge_top, bridge_bottom) = (sockets.create(), sockets.create());
+
+let bridge_model = SocketsCartesian3D::Simple {
     x_pos: bridge_side,
     x_neg: bridge_side,
     z_pos: bridge,
     z_neg: bridge,
     y_pos: bridge_top,
     y_neg: bridge_bottom,
-  }
-  .to_template()
-  .with_additional_rotation(ModelRotation::Rot90)
+}
+.into_template()
+.with_additional_rotation(CartesianRotation::Rot90);
+
+// Use another template to give another asset or another weight to a turned model.
+let turned_bridge_model = bridge_model
+    .rotated(CartesianRotation::Rot180)
+    .with_weight(0.5);
 ```
-With the above declaration, we declared our base model (with `Rot0` allowed by default), and allowed an extra rotation of `Rot90` degrees. Internally, when building the `Rules`, two models variations will be created.
+A model has the rotation `Rot0` by default, and this one can also have the rotation `Rot90`. When the rules are built, they contain two variations of it.
 
-When retrieving generated results, you get `ModelInstances` which reference the original model `index` as well as the `ModelRotation` applied to it.
-
-You can also manually create rotated variations of a model: `bridge_model.rotated(ModelRotation::Rot180)` and use a different asset for it, change its weight, etc. [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/model/struct.Model.html)*].
+The generated grid contains a `ModelInstance` for each cell, with the `model_index` of the model and its `rotation`, which is a `GridRotation`. [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/model/index.html)*].
 
 ### Coordinate systems & axis
 ---
-`ghx_proc_gen` uses a **right-handed** coordinate system. But the rotation axis used to create model variations can vary:
-- When using `Cartesian3D`, it defaults to `Y+` and can be customized on a `RulesBuilder`.
-- When using `Cartesian2D`, the rotation axis is fixed to `Z+` [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/rules/struct.RulesBuilder.html)*].
+`ghx_proc_gen` uses a **right-handed** coordinate system. The models turn counter-clockwise around the rotation axis:
+- In 3D, the axis is `Y+`. For `Cartesian3D`, `RulesBuilder::with_rotation_axis` can change it.
+- In 2D, the axis is `Z+` [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/rules/struct.RulesBuilder.html)*].
 
 *For Bevy, see the [Unofficial bevy Cheatbook](https://bevy-cheatbook.github.io/fundamentals/coords.html).*
 
@@ -136,42 +160,47 @@ You can also manually create rotated variations of a model: `bridge_model.rotate
 ---
 As seen in the quickstart, socket connections are declared with a `SocketCollection` [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/socket/struct.SocketCollection.html)*].
 
-Note that sockets connections situated **on** your rotation axis should be handled differently if they are used on a model with generated rotations variations.
+If a model turns, its sockets that are **on** the rotation axis turn too. Connect them with `add_rotated_connection` or `add_constrained_rotated_connection`.
 
 <p align="center"><img alt="socket_compatibility" src="docs/assets/socket_compatibility.png"></p>
 
-Rotating model **2** in the above figure causes its top socket (here `B`) to be different. For this example, we could use:
+Rotating model **2** in the above figure causes its top socket (here `B`) to be different. The example below connects `B` to another `B` only if their **relative** rotation is 0°.
+
+It also connects two other sockets, `model_2_top` and `model_1_bottom`, only if their relative rotation is 0° or 180°:
+
 ```rust
-  // a socket `B` can only be connected to another `B` if their **relative** rotation is 0°
-  sockets.add_constrained_rotated_connection(B, vec![ModelRotation::Rot0], vec![B]);
+use ghx_proc_gen::generator::socket::SocketCollection;
+use ghx_proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+
+let mut sockets = SocketCollection::new();
+let b = sockets.create();
+let (model_2_top, model_1_bottom) = (sockets.create(), sockets.create());
+
+sockets
+    .add_constrained_rotated_connection(b, [CartesianRotation::Rot0], [b])
+    .add_constrained_rotated_connection(
+        model_2_top,
+        [CartesianRotation::Rot0, CartesianRotation::Rot180],
+        [model_1_bottom],
+    );
 ```
-Let's imagine that models **1** and **2** had different sockets declarations on their top and bottom respectively, and that these sockets were only compatible when their relative rotation was 0° or 180°:
-```rust
-  // a socket `model_2_top` can only be connected to another `model_1_bottom`
-  // if their **relative** rotation is 0° or 180°
-  sockets.add_constrained_rotated_connection(
-    model_2_top,
-    vec![ModelRotation::Rot0, ModelRotation::Rot180],
-    vec![model_1_bottom]
-  );
-```
-See for axample the `bridge_start_bottom` socket in the canyon [example](#examples), which can only face outwards from a rock.
+See for example the `bridge_start_bottom` socket in the canyon [example](#examples), which can only face outwards from a rock.
 
 ### Generator-human interaction
 ---
-A generation can be customized by the user: by setting specific initial values via calls to `with_initial_nodes`/`with_initial_grid`, or by directly interacting with an on-going generation wia calls to `set_and_propagate`. [*[bevy plugin video example](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_ghx_proc_gen/README.md#bevy-plugins)*].
+You can choose the models of some cells: before the generation with `with_initial_cells` or `with_initial_grid`, or during the generation with `set_and_propagate`. [*[bevy plugin video example](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_ghx_proc_gen/README.md#bevy-plugins)*].
 
-_This is used by the `ProcGenDebugPlugin`._
+_The editor of the `ProcGenDebugPlugins` uses it._
 
 ### Observers
 ---
-Instead of collecting the results of a Generator call direclty, you can retrieve them via an `Observer` connected to a Generator [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/observer/index.html)*].
+Instead of collecting the results of a Generator call directly, you can retrieve them via an `Observer` connected to a Generator [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/generator/observer/index.html)*].
 
-_This is used by the `ProcGenDebugPlugin`._
+_The `ProcGenDebugPlugins` use it._
 
 ### Grid loop
 ---
-Grids can be configured to loop on any axis, this is set on their `GridDefinition` [*[documentation](https://docs.rs/ghx_proc_gen/latest/ghx_proc_gen/grid/struct.GridDefinition.html)*].
+A grid can loop on any axis, for example with `RegularGrid::new_cartesian_2d(8, 8).looping_x()`. The models on one edge then fit with those on the opposite edge [*[documentation](https://docs.rs/ghx_grid/latest/ghx_grid)*]. On a hex grid, the rows can only loop if their number is even.
 
 <div align="center">
 
@@ -195,21 +224,25 @@ Grids can be configured to loop on any axis, this is set on their `GridDefinitio
 # For Bevy users
 
 See the [`bevy_ghx_proc_gen`](bevy_ghx_proc_gen/README.md) crate which uses and exposes `ghx_proc_gen`, as well as additional plugins and utilities dedicated to Bevy.
-```
+```sh
 cargo add bevy_ghx_proc_gen
 ```
 
 # Examples
 <div align="center">
 
-|                   | Grid coordinate system | Assets            | Engine | Plugin              | Camera |
-| ----------------- | ---------------------- | ----------------- | ------ | ------------------- | ------ |
-| `Chessboard`      | Cartesian2D            | Unicode           | None   | N/A                 | N/A    |
-| `Unicode terrain` | Cartesian2D            | Unicode           | None   | N/A                 | N/A    |
-| `Bevy-chessboard` | Cartesian2D            | Procedural meshes | Bevy   | ProcGenSimplePlugin | 3D     |
-| `Pillars`         | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugin  | 3D     |
-| `Tile-layers`     | Cartesian3D            | .png              | Bevy   | ProcGenDebugPlugin  | 2D     |
-| `Canyon`          | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugin  | 3D     |
+|                   | Grid coordinate system | Assets            | Engine | Plugins              | Camera |
+| ----------------- | ---------------------- | ----------------- | ------ | -------------------- | ------ |
+| `Chessboard`      | Cartesian2D            | Unicode           | None   | N/A                  | N/A    |
+| `Unicode terrain` | Cartesian2D            | Unicode           | None   | N/A                  | N/A    |
+| `Hex roads`       | Hex2D                  | Unicode           | None   | N/A                  | N/A    |
+| `Bevy-chessboard` | Cartesian2D            | Procedural meshes | Bevy   | ProcGenSimplePlugins | 3D     |
+| `Bevy-hex-roads`  | Hex3D                  | Procedural meshes | Bevy   | ProcGenDebugPlugins  | 3D     |
+| `Pillars`         | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
+| `Tile-layers`     | Cartesian3D            | .png              | Bevy   | ProcGenDebugPlugins  | 2D     |
+| `Canyon`          | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
+
+The Bevy examples with the `ProcGenDebugPlugins` start paused. Press Space to run the generation.
 
 *Examples videos for `unicode-terrain`, `pillars`, `tile-layers` & `canyon` are slowed down in order to see the generation progress*
 
@@ -219,7 +252,7 @@ cargo add bevy_ghx_proc_gen
 <details>
   <summary>[Command-line] Chessboard example</summary>
 
-```
+```sh
 cargo run --example chessboard
 ```
 Simple standalone example, the same as in the [quickstart](#quickstart) section.
@@ -229,7 +262,7 @@ Simple standalone example, the same as in the [quickstart](#quickstart) section.
 <details>
   <summary>[Command-line] Unicode terrain example</summary>
 
-```
+```sh
 cargo run --example unicode-terrain
 ```
 
@@ -240,9 +273,20 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/6a1108af-e078-4b27-bae1-
 </details>
 
 <details>
+  <summary>[Command-line] Hex roads example</summary>
+
+```sh
+cargo run --example hex-roads
+```
+
+Simple standalone example which generates roads on a hex grid and displays them in the terminal with unicode characters.
+
+</details>
+
+<details>
   <summary>[Bevy] Bevy chessboard example</summary>
 
-```
+```sh
 cargo run --example bevy-chessboard
 ```
 
@@ -251,9 +295,20 @@ Simplest Bevy example, the same as in the [bevy quickstart](bevy_ghx_proc_gen/RE
 </details>
 
 <details>
+  <summary>[Bevy] Bevy hex roads example</summary>
+
+```sh
+cargo run --example bevy-hex-roads
+```
+
+This example generates a network of roads on a 3D hex grid with one layer. It builds the meshes of its tiles from the sides that have a road.
+
+</details>
+
+<details>
   <summary>[Bevy] Pillars example</summary>
 
-```
+```sh
 cargo run --example pillars
 ```
 
@@ -266,7 +321,7 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/7beaa23c-df88-47ca-b1e6-
 <details>
   <summary>[Bevy] Tile-layers example</summary>
 
-```
+```sh
 cargo run --example tile-layers
 ```
 
@@ -279,7 +334,7 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/3efe7b78-3c13-4100-999d-
 <details>
   <summary>[Bevy] Canyon example</summary>
 
-```
+```sh
 cargo run --example canyon
 ```
 
@@ -294,13 +349,13 @@ https://github.com/Henauxg/ghx_proc_gen/assets/19689618/25cbc758-3f1f-4e61-b6ed-
 
 #### Rules-writing tips:
  - Start simple, then add complexity (new models, sockets and connections) iteratively. Adding one model can have a huge influence on the generation results, and may require weights tweaks.
- - Don't hesitate to define as many sockets as needed. Sockets onyl exist before the `Rules` are fully created, and are optimized away after.
- - Changing the Node selection heuristic may drastically change the generated results.
- - On rectangle grids, diagonals constraints are harder and need intermediary models.
+ - Don't hesitate to define as many sockets as needed. Sockets only exist before the `Rules` are fully created, and are optimized away after.
+ - Changing the Cell selection heuristic may drastically change the generated results.
+ - On square grids, diagonals constraints are harder and need intermediary models.
  - There are often more than one way to achieve a particular result, and WFC/Model Synthesis shines when combined with other tools & effects. In particular you might find it useful to do some post-processing on the generated results (adding supports, combining models, ...).
   
 #### Limitations:
-- Generation size can quickly become an issue. For now, when the generator encounters an error (a contradiction between the rules and the state of a node), the generation restarts from the beginning. 
+- Generation size can quickly become an issue. For now, when the generator encounters an error (a contradiction between the rules and the state of a cell), the generation restarts from the beginning. 
   
   There are some ways to lessen this problem, such as backtracking during the generation and/or modifying in parts. See [Model Synthesis and Modifying in Blocks](https://www.boristhebrave.com/2021/10/26/model-synthesis-and-modifying-in-blocks/) by BorisTheBrave or [Ph.D. Dissertation, University of North Carolina at Chapel Hill, 2009](https://paulmerrell.org/wp-content/uploads/2021/06/thesis.pdf) by P.Merell.
 

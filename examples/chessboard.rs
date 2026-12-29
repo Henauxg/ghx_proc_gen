@@ -1,62 +1,48 @@
+//! Generates a chessboard, and prints it to the terminal.
+
 use std::error::Error;
 
-use ghx_proc_gen::{
-    generator::{
-        builder::GeneratorBuilder,
-        model::ModelCollection,
-        rules::RulesBuilder,
-        socket::{SocketCollection, SocketsCartesian2D},
-    },
-    ghx_grid::cartesian::{
-        coordinates::{Cartesian2D, CartesianPosition},
-        grid::CartesianGrid,
-    },
-};
+use ghx_proc_gen::generator::builder::GeneratorBuilder;
+use ghx_proc_gen::generator::model::ModelCollection;
+use ghx_proc_gen::generator::rules::RulesBuilder;
+use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    // A SocketCollection is what we use to create sockets and define their connections
+    // The collection creates the sockets, and says which ones connect.
     let mut sockets = SocketCollection::new();
-    // For this example, we will only need two sockets
     let (white, black) = (sockets.create(), sockets.create());
+    // A white socket only connects to a black one, and the other way around.
+    sockets.add_connection(white, [black]);
 
-    // With the following, a white socket can connect to a black socket and vice-versa
-    sockets.add_connection(white, vec![black]);
-
-    let mut models = ModelCollection::<Cartesian2D>::new();
-    // We define 2 very simple models: a white tile model with the `white` socket on each side
-    // and a black tile model with the `black` socket on each side
+    // A white tile has a white socket on each side, and a black tile has a black one.
+    let mut models = ModelCollection::new();
     models.create(SocketsCartesian2D::Mono(white));
-    // We keep the black model for later
-    let black_model = models.create(SocketsCartesian2D::Mono(black)).clone();
+    let black_tile = models.create(SocketsCartesian2D::Mono(black)).clone();
 
-    // We give the models and socket collection to a RulesBuilder and get our Rules
-    let rules = RulesBuilder::new_cartesian_2d(models, sockets)
-        .build()
-        .unwrap();
-
-    // Like a chess board, let's do an 8x8 2d grid
-    let grid = CartesianGrid::new_cartesian_2d(8, 8, false, false);
-
-    // There many more parameters you can tweak on a Generator before building it, explore the API.
+    let rules = RulesBuilder::new_cartesian_2d(models, sockets).build()?;
     let mut generator = GeneratorBuilder::new()
         .with_rules(rules)
-        .with_grid(grid)
-        // Let's ensure that we make a chessboard, with a black square bottom-left
-        .with_initial_nodes(vec![(CartesianPosition::new_xy(0, 0), black_model)])?
+        .with_grid(RegularGrid::new_cartesian_2d(8, 8))
+        // The bottom left tile of a chessboard is black.
+        .with_initial_cells([((0, 0), black_tile)])?
         .build()?;
 
-    // Here we directly generate the whole grid, and ask for the result to be returned.
-    // The generation could also be done iteratively via `generator.select_and_propagate()`, or the results could be obtained through an `Observer`
-    let (_gen_info, chess_pattern) = generator.generate_grid().unwrap();
+    // This generates the whole grid at once. `select_and_propagate` does it step by step, and an
+    // observer receives each step.
+    let (_, chessboard) = generator.generate_grid()?;
 
-    let icons = ["◻️ ", "⬛"];
-    // We draw from top to bottom
-    for y in (0..chess_pattern.grid().size_y()).rev() {
-        for x in 0..chess_pattern.grid().size_x() {
-            print!("{}", icons[chess_pattern.get_2d(x, y).model_index]);
+    // Row 0 is at the bottom.
+    let grid = chessboard.grid();
+    for y in (0..grid.size_y()).rev() {
+        for x in 0..grid.size_x() {
+            let icon = match chessboard.get((x, y)) {
+                Some(tile) if tile.model_index.get() == 0 => "◻\u{FE0F} ",
+                _ => "⬛",
+            };
+            print!("{icon}");
         }
         println!();
     }
-
     Ok(())
 }

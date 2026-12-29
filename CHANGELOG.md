@@ -1,5 +1,199 @@
 # Changelog
 
+## Version 0.11.0 (unreleased)
+
+This version generates hex grids, in 2D and 3D. It renames many items, without deprecated aliases. With the same seed, a square grid gets the same models as in version 0.10, except where a fix below changes the result.
+
+### All crates
+
+- Updated `ghx_grid` to 0.11. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) lists the new names of the grid types
+- The manifests give the oldest supported version of Rust: 1.95 for `ghx_proc_gen` and 1.97.1 for `bevy_ghx_proc_gen`. The features `bevy` and `reflect` of `ghx_proc_gen` also need 1.97.1, because Bevy does
+
+#### ghx-proc-gen
+
+##### Added
+
+- Hex grids: `RulesBuilder::new_hex_2d` and `RulesBuilder::new_hex_3d`, with `SocketsHex2D` and `SocketsHex3D`
+- The example `hex-roads`
+- `CellSetError::OutsideGrid`, for a position outside the grid
+- `GeneratorBuilderError::InvalidGridShape`, for an initial grid that has the right number of cells but not the same size on each axis. Its models were given to the wrong cells before
+- `RulesBuilderError::InvalidRotation`, for a connection with a rotation that the coordinate system does not have
+- `MAX_MODEL_WEIGHT`, the largest weight of a model
+- `ModelIndex::new` and `ModelVariantIndex::new`
+- `Debug` for the builders, the rules, the generator and the observers, `Clone` for `RulesBuilder` and `Rules`, and `Default` for `CellSelectionHeuristic`
+- `PartialEq` for the errors, `GeneratedCell`, `GenerationInfo`, `GenerationUpdate`, `ModelInfo` and `ModelVariations`
+
+##### Fixed
+
+- Without an observer, `to_grid_data` could return `None` after `generate`.
+- Without an observer, `set_and_propagate_collected` left out the cell that the caller set, and `build_collected` and `reinitialize_collected` left out the initial cells.
+- With a single model, the generator reported no cell.
+- Without an observer, a second call of `generate` or `generate_grid` could return the same grid again. It now always starts again with the next seed. With an observer, the first call could discard a grid that the initial cells or `set_and_propagate` had completed, and generate another one.
+- On a finished generation, `set_and_propagate` with `memorized` set to `true` stored the request without checking it. The next generation could then panic. A cell of a finished generation now only accepts the model that it has. To choose another one, first call `reinitialize`.
+- A model index equal to the number of models was accepted. It now gives `CellSetError::InvalidModelIndex`.
+- A weight that is infinite or `NaN` made the generation panic. Weights now have a maximum, and `NaN` becomes the minimum.
+- With tiny weights, or weights that are very different from each other, the heuristic `MinimumEntropy` could stop before the grid was complete, or choose other cells than it should.
+
+##### Renamed
+
+| 0.10 | 0.11 |
+| --- | --- |
+| `NodeSetError`, `InitialNodeSetError`, `InvalidNodeIndex` | `CellSetError`, `InitialCellSetError`, `InvalidCellIndex` |
+| `generator::node_heuristic::NodeSelectionHeuristic` | `generator::cell_heuristic::CellSelectionHeuristic` |
+| `GeneratedNode` | `GeneratedCell` |
+| `node_index`, in `GeneratorError` and `GeneratedNode` | `cell_index` |
+| `with_node_heuristic` | `with_cell_heuristic` |
+| `with_initial_nodes`, `with_initial_nodes_raw` | `with_initial_cells`, `with_initial_cells_raw` |
+| `nodes_left` | `cells_left` |
+| `get_models_on` | `models_on`, which returns an iterator |
+| `get_models_variations_on` | `model_variations_on`, which no longer returns the number of models |
+| `to_template` | `into_template` |
+| `GenInfo` | `GenerationInfo` |
+| `Rules::name_str` | `Rules::name` |
+| `ModelTemplate::rotated(rotation, axis)`, in 3D | `rotated_around(axis, rotation)`, or `rotated(rotation)` for the default axis |
+
+##### Removed
+
+| 0.10 | Use instead |
+| --- | --- |
+| `NodeIndex` | `ghx_grid::grid::GridIndex` |
+| `ModelRotation` | `CartesianRotation` or `HexRotation` in the models and the rules, and `GridRotation` in the results |
+| `ALL_MODEL_ROTATIONS` | `CartesianRotation::ALL`, with the trait `Rotation` |
+| `ModelRotation::value`, and `Display` for `ModelRotation` | `rad().to_degrees().round()` |
+| `ModelRotation::rotate` | `rotation = rotation.rotated(by)`. On `CartesianRotation` and `HexRotation`, `rotated`, `next`, `index` and `rad` need the trait `ghx_grid::rotation::Rotation` |
+| `CARTESIAN_2D_ROTATION_AXIS` | `CoordinateSystem::up` |
+| `with_initial_grid_raw` | `with_initial_grid`, which accepts indexes |
+| `ModelVariation`, `builder::Set` | Nothing. No function of the public API used `ModelVariation` |
+| `From<SocketsCartesian2D>` and `From<SocketsCartesian3D>` for `Vec<Vec<Socket>>` | Nothing. `into_template` creates a `ModelTemplate` |
+| `Default` for `ModelInstance`, with the feature `bevy` | A `ModelInstance` with the fields that you need |
+
+##### Changed
+
+The rotations come from `ghx_grid`. They work in the same way on square and hex grids:
+
+```rust
+// 0.10
+use ghx_proc_gen::generator::model::ModelRotation;
+
+models
+    .create(sockets)
+    .with_rotations([ModelRotation::Rot0, ModelRotation::Rot90]);
+let is_turned = instance.rotation == ModelRotation::Rot90;
+
+// 0.11
+use ghx_proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+
+models
+    .create(sockets)
+    .with_rotations([CartesianRotation::Rot0, CartesianRotation::Rot90]);
+let is_turned = instance.rotation == CartesianRotation::Rot90.into();
+```
+
+`set_and_propagate` and `set_and_propagate_collected` take a `Persistence` instead of a `bool`. Replace `true` with `Persistence::EveryGeneration`, and `false` with `Persistence::CurrentGeneration`:
+
+```rust
+// 0.10
+generator.set_and_propagate(cell, model, true)?;
+
+// 0.11
+use ghx_proc_gen::generator::Persistence;
+
+generator.set_and_propagate(cell, model, Persistence::EveryGeneration)?;
+```
+
+- `ModelIndex` and `ModelVariantIndex` are types of their own instead of aliases of `usize`, so that one cannot replace the other by mistake. `get` returns the number, for example `icons[instance.model_index.get()]`.
+- `GeneratorBuilder` has two type parameters instead of four: the rules and the grid.
+- `CellSetError::InvalidModelRef`, `CellSetError::IllegalModel` and `GeneratorBuilderError::InvalidGridSize` have named fields.
+- The methods that took a `Vec` accept any iterator, such as an array.
+- `Rules::name` returns `None` for a model without a name.
+- The text of `ModelVariations` contains the rotations in degrees, such as `rotations: 90, 270`.
+- `GeneratorError`, `GeneratedCell`, `GenerationInfo`, `ModelInfo` and `ModelVariations` are `non_exhaustive`, so another crate cannot build them.
+- `tracing` is only a dependency if the feature `debug-traces` is on.
+
+#### bevy-ghx-proc-gen
+
+##### Added
+
+- The plugins work on every grid of `ghx_grid`: square or hex, in 2D or 3D. The keyboard moves the selection along the rows, the columns and the layers of a hex grid
+- One app can have a debug plugin for each coordinate system, for example for square and hex grids. They share the keys, the selection and the settings
+- `CellsSpawner::hex_top` and `with_hex_top`, for hexes with a pointy or a flat top
+- `CellsSpawner::layout`, which converts between cells and points
+- `Clone` for `ModelsAssets`, and `Debug` for the public types
+- The feature `picking` turns on the features of Bevy that it needs: `bevy_pbr` and `bevy_sprite`
+
+##### Fixed
+
+- The key that selects the next grid could skip grids. It now goes through all of them, always in the same order.
+- The first click of the editor's brush did not always paint, and a click on the selected cell never did.
+- When one generator was done, another one could start again with an empty grid.
+- After the active generator was despawned or removed, the debug plugin did not choose another one.
+- Without a selection, the keyboard could select a cell of a grid that was not the active one.
+- The panel of the cursors always ended with `N/A`.
+- With `skip_void_cells`, a step could stop on a model with an empty list of assets.
+- The key that selects the next grid panicked if there was no grid.
+- The information about a cell could come from another grid, and did not change when another cell got its model.
+- With two cameras, the information next to the cursors used the camera without `GridCursorsOverlayCamera`.
+- The crate did not compile without the feature `debug-plugin`, unless `reflect` was on. It did not compile either with `debug-plugin` but without `picking`.
+
+##### Renamed
+
+| 0.10 | 0.11 |
+| --- | --- |
+| `NodesSpawner`, `node_size` | `CellsSpawner`, `cell_size` |
+| `GridNode`, `VoidNodes`, `NodeBundleToClone` | `GridCell`, `VoidCells`, `CellBundleToClone` |
+| `NodesGeneratedEvent`, `nodes` | `CellsGeneratedEvent`, `cells` |
+| `spawn_node` | `spawn_cell` |
+| `insert_default_bundle_to_spawned_nodes`, `insert_bundle_from_resource_to_spawned_nodes` | `insert_default_bundle_to_spawned_cells`, `insert_bundle_from_resource_to_spawned_cells` |
+| `insert_void_nodes_to_new_generations`, `default_node_spawner`, `default_node_despawner` | `insert_void_cells_to_new_generations`, `default_cell_spawner`, `default_cell_despawner` |
+| `GenerationControl::skip_void_nodes` | `skip_void_cells` |
+| `ProcGenKeyBindings::prev_node`, `next_node` | `prev_cell`, `next_cell` |
+| `TargetedNode` | `TargetedCell` |
+| `NodeOverMessage`, `NodeOutMessage`, `NodeSelectedMessage` | `CellOverMessage`, `CellOutMessage`, `CellSelectedMessage` |
+| `insert_cursor_picking_handlers_on_grid_nodes`, `update_cursor_targets_nodes`, `update_cursors_info_on_generated_nodes` | `insert_cursor_picking_handlers_on_grid_cells`, `update_cursor_targets_cells`, `update_cursors_info_on_generated_cells` |
+| `ActiveCursorTargets::from_node` | `from_cell` |
+| `CursorKeyboardMovementSettings::default_cooldown_ms`, `short_cooldown_ms`, `speed_up_timer_duration_ms` | `default_cooldown`, `short_cooldown`, `speed_up_delay`, which are `Duration`s |
+| `GenerationViewMode::StepByStepTimed::interval_ms` | `interval`, which is a `Duration` |
+| `CursorBehavior::updates_active_gen` | `updates_active_generation` |
+
+##### Removed
+
+- `CursorBehavior::new`. The trait now needs `Default`
+- `EntityProvider`, `Flag`, `despawn_cursor_targets` and the `spawn_cursor_targets` functions. Only the debug plugin used them
+- `move_selection_from_keybinds`, which is now two systems: `read_cursor_move_from_keybinds` and `move_selection`
+- `handle_reinitialization_and_continue`, `handle_generation_done` and `handle_generation_error`. To react to a generation of the debug plugin, observe `CellsGeneratedEvent` or `GenerationResetEvent`
+
+##### Changed
+
+- Updated `bevy_ghx_grid` to 0.11. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/bevy_ghx_grid/CHANGELOG.md) lists the changes. For example, `DebugGridView::new` no longer takes `bool` parameters, and `node_size` is now `cell_size`.
+- The crate only exports `bevy_ghx_grid` if the feature `debug-plugin` is on. The feature `reflect` no longer turns this dependency on.
+- `BundleInserter::insert_bundle` and `BrushEvent::UpdateRotation` get a `GridRotation` instead of a `ModelRotation`. `rad` still returns the angle.
+- `ModelsAssets::add_asset` and `add` take a `ModelIndex`, which is no longer a number. `Model::index` returns the index of a model:
+
+```rust
+// 0.10
+models.create(sockets);
+models_assets.add_asset(0, asset);
+
+// 0.11
+let model = models.create(sockets).index();
+models_assets.add_asset(model, asset);
+```
+
+- `ActiveCursorTargets::axis` is a `CursorAxis` instead of a `Direction`, and the new field `grid` contains the entity of the grid.
+- `CursorInfo::total_models_count` is a `usize`.
+- `GenerationControl::need_reinit` contains the entities of the generators that start again, instead of a `bool`.
+- `spawn_marker_and_create_cursor` takes the grid instead of a position, and returns `None` for a cell outside the grid.
+- `update_painting_state` has a type parameter for the coordinate system.
+- If you add the systems of the debug plugin yourself, `step_by_step_timed_update` also needs `tick_step_timer`, and `switch_generation_selection_from_keybinds` also needs `mark_generations`.
+- `CellsSpawner`, `TargetedCell`, `CursorInfo`, `CursorOverlay`, `CursorKeyboardMovement`, `ActiveCursorTargets` and `StepByStepTimed` are `non_exhaustive`, so another crate cannot build them with their fields. Use `CellsSpawner::new` and `StepByStepTimed::new`.
+- `OVER_CURSOR_SECTION_INDEX` is 1 and `SELECTION_CURSOR_SECTION_INDEX` is 2.
+- The systems that do not depend on the grid no longer have a type parameter for the coordinate system.
+- The editor does not paint on a finished grid, because every cell already has its model.
+
+#### bevy-examples
+
+- Added the example `bevy-hex-roads`
+
 ## Version 0.10.0 (2026-10-13)
 
 ###  All crates

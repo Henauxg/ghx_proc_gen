@@ -1,65 +1,58 @@
+//! Plugins that generate each grid at once.
+
 use std::marker::PhantomData;
 
-use bevy::{
-    app::{App, Plugin, PluginGroup, PluginGroupBuilder, Update},
-    ecs::{
-        entity::Entity,
-        query::Added,
-        schedule::IntoScheduleConfigs,
-        system::{Commands, Query, ResMut},
-    },
-    platform::collections::HashSet,
-    prelude::Resource,
-};
-
+use bevy::app::{App, Plugin, PluginGroup, PluginGroupBuilder, Update};
+use bevy::ecs::entity::Entity;
+use bevy::ecs::query::Added;
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Commands, Query, ResMut};
 #[cfg(feature = "log")]
 use bevy::log::{info, warn};
+use bevy::platform::collections::HashSet;
+use ghx_proc_gen::generator::Generator;
+use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
-use ghx_proc_gen::{
-    generator::Generator,
-    ghx_grid::cartesian::{coordinates::CartesianCoordinates, grid::CartesianGrid},
-    GeneratorError,
-};
+use crate::assets::BundleInserter;
+use crate::events::GridGeneratedEvent;
+use crate::spawner_plugin::ProcGenSpawnerPlugin;
 
-use crate::{spawner_plugin::ProcGenSpawnerPlugin, BundleInserter, GridGeneratedEvent};
-
-/// A simple [`Plugin`] that automatically detects any [`Entity`] with a [`Generator`] `Component` and tries to run the contained generator once per frame until it succeeds.
+/// Runs each new [`Generator`] component, and sends a [`GridGeneratedEvent`] when it succeeds.
 ///
-/// Once the generation is successful, the plugin will spawn the generated nodes assets.
-pub struct ProcGenSimpleRunnerPlugin<C: CartesianCoordinates> {
+/// If a generator fails after its last retry, the plugin runs it again in the next frame.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct ProcGenSimpleRunnerPlugin<C: CoordinateSystem> {
     typestate: PhantomData<C>,
 }
-impl<C: CartesianCoordinates> Plugin for ProcGenSimpleRunnerPlugin<C> {
-    fn build(&self, app: &mut App) {
-        app.insert_resource(PendingGenerations::default());
 
-        app.add_systems(
+impl<C: CoordinateSystem> Plugin for ProcGenSimpleRunnerPlugin<C> {
+    fn build(&self, app: &mut App) {
+        use bevy::ecs::schedule::IntoScheduleConfigs;
+
+        app.init_resource::<PendingGenerations>().add_systems(
             Update,
             (register_new_generations::<C>, generate_and_spawn::<C>).chain(),
         );
     }
 }
-impl<C: CartesianCoordinates> ProcGenSimpleRunnerPlugin<C> {
-    /// Constructor
+
+impl<C: CoordinateSystem> ProcGenSimpleRunnerPlugin<C> {
+    /// Creates the plugin.
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            typestate: PhantomData,
-        }
+        Self::default()
     }
 }
 
-impl<C: CartesianCoordinates> Default for ProcGenSimpleRunnerPlugin<C> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// A group of plugins that combines simple generation and nodes spawning
-#[derive(Default)]
-pub struct ProcGenSimplePlugins<C: CartesianCoordinates, A: BundleInserter> {
+/// Runs the generators and spawns their cells: a [`ProcGenSimpleRunnerPlugin`] and a
+/// [`ProcGenSpawnerPlugin`].
+#[derive(Default, Clone, Copy, Debug)]
+pub struct ProcGenSimplePlugins<C: CoordinateSystem, A: BundleInserter> {
     typestate: PhantomData<(C, A)>,
 }
-impl<C: CartesianCoordinates, A: BundleInserter> PluginGroup for ProcGenSimplePlugins<C, A> {
+
+impl<C: CoordinateSystem, A: BundleInserter> PluginGroup for ProcGenSimplePlugins<C, A> {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
             .add(ProcGenSimpleRunnerPlugin::<C>::new())
@@ -67,61 +60,52 @@ impl<C: CartesianCoordinates, A: BundleInserter> PluginGroup for ProcGenSimplePl
     }
 }
 
-/// Resource used by [`ProcGenSimpleRunnerPlugin`] to track generations that are yet to generate a result
-#[derive(Resource, Default)]
+/// The generators that have not succeeded yet.
+#[derive(Resource, Clone, Debug, Default)]
 pub struct PendingGenerations {
     pendings: HashSet<Entity>,
 }
 
-/// System used by [`ProcGenSimpleRunnerPlugin`] to track entities with newly added [`Generator`] components
-pub fn register_new_generations<C: CartesianCoordinates>(
+/// Adds each new generator to the [`PendingGenerations`].
+pub fn register_new_generations<C: CoordinateSystem>(
     mut pending_generations: ResMut<PendingGenerations>,
-    mut new_generations: Query<Entity, Added<Generator<C, CartesianGrid<C>>>>,
+    new_generations: Query<Entity, Added<Generator<C, RegularGrid<C>>>>,
 ) {
-    for gen_entity in new_generations.iter_mut() {
-        pending_generations.pendings.insert(gen_entity);
-    }
+    pending_generations.pendings.extend(&new_generations);
 }
 
-/// System used by [`ProcGenSimpleRunnerPlugin`] to run generators
-pub fn generate_and_spawn<C: CartesianCoordinates>(
+/// Runs the [`PendingGenerations`].
+pub fn generate_and_spawn<C: CoordinateSystem>(
     mut commands: Commands,
     mut pending_generations: ResMut<PendingGenerations>,
-    mut generations: Query<&mut Generator<C, CartesianGrid<C>>>,
+    mut generators: Query<&mut Generator<C, RegularGrid<C>>>,
 ) {
-    let mut generations_done = vec![];
-    for &gen_entity in pending_generations.pendings.iter() {
-        if let Ok(mut generation) = generations.get_mut(gen_entity) {
-            match generation.generate_grid() {
-                Ok((gen_info, grid_data)) => {
-                    #[cfg(feature = "log")]
-                    info!(
-                        "Generation {:?} done, try_count: {}, seed: {}; grid: {}",
-                        gen_entity,
-                        gen_info.try_count,
-                        generation.seed(),
-                        generation.grid()
-                    );
-                    commands.trigger(GridGeneratedEvent {
-                        entity: gen_entity,
-                        grid_data,
-                    });
-                    generations_done.push(gen_entity);
-                }
-                Err(GeneratorError { node_index }) => {
-                    #[cfg(feature = "log")]
-                    warn!(
-                        "Generation {:?} failed at node {}, seed: {}; grid: {}",
-                        gen_entity,
-                        node_index,
-                        generation.seed(),
-                        generation.grid()
-                    );
-                }
+    pending_generations.pendings.retain(|&entity| {
+        let Ok(mut generator) = generators.get_mut(entity) else {
+            // It can have another coordinate system.
+            return true;
+        };
+        match generator.generate_grid() {
+            Ok((_info, grid_data)) => {
+                #[cfg(feature = "log")]
+                info!(
+                    "Generation of {entity} done after {} tries, with the seed {}, on the grid: {}",
+                    _info.try_count,
+                    generator.seed(),
+                    generator.grid()
+                );
+                commands.trigger(GridGeneratedEvent { entity, grid_data });
+                false
+            }
+            Err(_error) => {
+                #[cfg(feature = "log")]
+                warn!(
+                    "Generation of {entity} failed: {_error}, with the seed {}, on the grid: {}",
+                    generator.seed(),
+                    generator.grid()
+                );
+                true
             }
         }
-    }
-    for gen_entity in generations_done {
-        pending_generations.pendings.remove(&gen_entity);
-    }
+    });
 }

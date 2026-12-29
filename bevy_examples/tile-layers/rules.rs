@@ -1,17 +1,15 @@
 use bevy_examples::utils::ModelAssetDef;
 
-use bevy_ghx_proc_gen::{
-    bevy_ghx_grid::ghx_grid::direction::Direction,
-    proc_gen::{
-        generator::{
-            model::{ModelCollection, ModelRotation},
-            socket::{Socket, SocketCollection, SocketsCartesian3D},
-        },
-        ghx_grid::cartesian::coordinates::{Cartesian3D, GridDelta},
-    },
+use bevy_ghx_proc_gen::proc_gen::generator::model::ModelCollection;
+use bevy_ghx_proc_gen::proc_gen::generator::socket::{
+    Socket, SocketCollection, SocketsCartesian3D,
 };
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::direction::CartesianDirection;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridDelta;
 
-const UP_AXIS: Direction = Direction::ZForward;
+const UP_AXIS: CartesianDirection = CartesianDirection::ZForward;
 
 pub(crate) fn rules_and_assets() -> (
     Vec<Vec<ModelAssetDef>>,
@@ -92,7 +90,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: grass_and_void,
     }
-    .to_template();
+    .into_template();
     let green_grass_corner_in = SocketsCartesian3D::Simple {
         x_pos: grass_and_void,
         x_neg: grass,
@@ -101,7 +99,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: grass,
         y_neg: void_and_grass,
     }
-    .to_template();
+    .into_template();
     let green_grass_side = SocketsCartesian3D::Simple {
         x_pos: void_and_grass,
         x_neg: grass_and_void,
@@ -110,42 +108,42 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: grass,
     }
-    .to_template();
+    .into_template();
 
     models.create(green_grass_corner_out.clone());
     assets.push(asset("green_grass_corner_out_tl"));
 
-    models.create(green_grass_corner_out.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(green_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("green_grass_corner_out_bl"));
 
-    models.create(green_grass_corner_out.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(green_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("green_grass_corner_out_br"));
 
-    models.create(green_grass_corner_out.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(green_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("green_grass_corner_out_tr"));
 
     models.create(green_grass_corner_in.clone());
     assets.push(asset("green_grass_corner_in_tl"));
 
-    models.create(green_grass_corner_in.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(green_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("green_grass_corner_in_bl"));
 
-    models.create(green_grass_corner_in.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(green_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("green_grass_corner_in_br"));
 
-    models.create(green_grass_corner_in.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(green_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("green_grass_corner_in_tr"));
 
     models.create(green_grass_side.clone());
     assets.push(asset("green_grass_side_t"));
 
-    models.create(green_grass_side.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(green_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("green_grass_side_l"));
 
-    models.create(green_grass_side.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(green_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("green_grass_side_b"));
 
-    models.create(green_grass_side.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(green_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("green_grass_side_r"));
 
     // ---------------------------- Layer 2 ----------------------------
@@ -178,7 +176,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: grass_and_void,
     }
-    .to_template();
+    .into_template();
     let yellow_grass_corner_in = SocketsCartesian3D::Simple {
         x_pos: grass_and_void,
         x_neg: grass,
@@ -187,7 +185,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: grass,
         y_neg: void_and_grass,
     }
-    .to_template();
+    .into_template();
     let yellow_grass_side = SocketsCartesian3D::Simple {
         x_pos: void_and_grass,
         x_neg: grass_and_void,
@@ -196,42 +194,42 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: grass,
     }
-    .to_template();
+    .into_template();
 
     models.create(yellow_grass_corner_out.clone());
     assets.push(asset("yellow_grass_corner_out_tl"));
 
-    models.create(yellow_grass_corner_out.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(yellow_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("yellow_grass_corner_out_bl"));
 
-    models.create(yellow_grass_corner_out.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(yellow_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("yellow_grass_corner_out_br"));
 
-    models.create(yellow_grass_corner_out.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(yellow_grass_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("yellow_grass_corner_out_tr"));
 
     models.create(yellow_grass_corner_in.clone());
     assets.push(asset("yellow_grass_corner_in_tl"));
 
-    models.create(yellow_grass_corner_in.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(yellow_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("yellow_grass_corner_in_bl"));
 
-    models.create(yellow_grass_corner_in.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(yellow_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("yellow_grass_corner_in_br"));
 
-    models.create(yellow_grass_corner_in.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(yellow_grass_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("yellow_grass_corner_in_tr"));
 
     models.create(yellow_grass_side.clone());
     assets.push(asset("yellow_grass_side_t"));
 
-    models.create(yellow_grass_side.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(yellow_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("yellow_grass_side_l"));
 
-    models.create(yellow_grass_side.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(yellow_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("yellow_grass_side_b"));
 
-    models.create(yellow_grass_side.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(yellow_grass_side.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("yellow_grass_side_r"));
 
     // ---------------------------- Layer 3 ----------------------------
@@ -267,7 +265,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: water_and_void,
     }
-    .to_template()
+    .into_template()
     .with_weight(WATER_WEIGHT);
     let water_corner_in = SocketsCartesian3D::Simple {
         x_pos: water_and_void,
@@ -277,7 +275,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: water,
         y_neg: void_and_water,
     }
-    .to_template()
+    .into_template()
     .with_weight(WATER_WEIGHT);
     let water_side = SocketsCartesian3D::Simple {
         x_pos: void_and_water,
@@ -287,43 +285,43 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: water,
     }
-    .to_template()
+    .into_template()
     .with_weight(WATER_WEIGHT);
 
     models.create(water_corner_out.clone());
     assets.push(asset("water_corner_out_tl"));
 
-    models.create(water_corner_out.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(water_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("water_corner_out_bl"));
 
-    models.create(water_corner_out.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(water_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("water_corner_out_br"));
 
-    models.create(water_corner_out.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(water_corner_out.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("water_corner_out_tr"));
 
     models.create(water_corner_in.clone());
     assets.push(asset("water_corner_in_tl"));
 
-    models.create(water_corner_in.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(water_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("water_corner_in_bl"));
 
-    models.create(water_corner_in.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(water_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("water_corner_in_br"));
 
-    models.create(water_corner_in.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(water_corner_in.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("water_corner_in_tr"));
 
     models.create(water_side.clone());
     assets.push(asset("water_side_t"));
 
-    models.create(water_side.rotated(ModelRotation::Rot90, UP_AXIS));
+    models.create(water_side.rotated_around(UP_AXIS, CartesianRotation::Rot90));
     assets.push(asset("water_side_l"));
 
-    models.create(water_side.rotated(ModelRotation::Rot180, UP_AXIS));
+    models.create(water_side.rotated_around(UP_AXIS, CartesianRotation::Rot180));
     assets.push(asset("water_side_b"));
 
-    models.create(water_side.rotated(ModelRotation::Rot270, UP_AXIS));
+    models.create(water_side.rotated_around(UP_AXIS, CartesianRotation::Rot270));
     assets.push(asset("water_side_r"));
 
     // ---------------------------- Layer 4 ----------------------------
@@ -350,7 +348,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: void,
         y_neg: void,
     }
-    .to_template()
+    .into_template()
     .with_weight(PROPS_WEIGHT);
     let plant_prop = prop.clone().with_weight(PLANTS_WEIGHT);
     let stump_prop = prop.clone().with_weight(STUMPS_WEIGHT);
@@ -472,7 +470,7 @@ pub(crate) fn rules_and_assets() -> (
             (big_tree_2_base, vec![big_tree_2_base]),
         ])
         // For this generation, our rotation axis is Z+, so we define connection on the Z axis with `add_rotated_connection` for sockets that still need to be compatible when rotated.
-        // Note: But in reality, in this example, we don't really need it. None of our models uses any rotation, apart from ModelRotation::Rot0 (notice that there's no call to `with_rotations` on any of the models).
+        // Note: But in reality, in this example, we don't really need it. None of our models uses any rotation, apart from CartesianRotation::Rot0 (notice that there's no call to `with_rotations` on any of the models).
         // Simply using `add_connections` would give the same result (it allows connections with relative_rotation = Rot0)
         .add_rotated_connections(vec![
             (layer_0_up, vec![layer_1_down]),
@@ -484,13 +482,8 @@ pub(crate) fn rules_and_assets() -> (
         ]);
 
     // We add a debug name to the models from their first asset name
-    for model in models.models_mut() {
-        model.with_name(
-            assets[model.index()]
-                .first()
-                .unwrap_or(&ModelAssetDef::new("void"))
-                .path(),
-        );
+    for (model, model_assets) in models.models_mut().zip(&assets) {
+        model.with_name(model_assets.first().map_or("void", ModelAssetDef::path));
     }
 
     (assets, models, sockets)

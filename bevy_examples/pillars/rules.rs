@@ -1,11 +1,7 @@
 use bevy_examples::utils::ModelAssetDef;
-use bevy_ghx_proc_gen::proc_gen::{
-    generator::{
-        model::ModelCollection,
-        socket::{SocketCollection, SocketsCartesian3D},
-    },
-    ghx_grid::cartesian::coordinates::Cartesian3D,
-};
+use bevy_ghx_proc_gen::proc_gen::generator::model::ModelCollection;
+use bevy_ghx_proc_gen::proc_gen::generator::socket::{SocketCollection, SocketsCartesian3D};
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
 
 pub(crate) fn rules_and_assets() -> (
     Vec<Vec<ModelAssetDef>>,
@@ -34,7 +30,7 @@ pub(crate) fn rules_and_assets() -> (
     models
         .create(
             SocketsCartesian3D::Mono(void)
-                .to_template()
+                .into_template()
                 .with_weight(60.),
         )
         .with_name("void");
@@ -81,7 +77,7 @@ pub(crate) fn rules_and_assets() -> (
             (pillar_side, vec![pillar_side, void]),
         ])
         // For this generation, our rotation axis is Y+, so we define connection on the Y axis with `add_rotated_connection` for sockets that still need to be compatible when rotated.
-        // Note: But in reality, in this example, we don't really need it. None of our models uses any rotation, apart from ModelRotation::Rot0 (notice that there's no call to `with_rotations` on any of the models).
+        // Note: But in reality, in this example, we don't really need it. None of our models uses any rotation, apart from CartesianRotation::Rot0 (notice that there's no call to `with_rotations` on any of the models).
         // Simply using `add_connections` would give the same result (it allows connections with relative_rotation = Rot0)
         .add_rotated_connections(vec![
             (pillar_base_top, vec![pillar_core_bottom]),

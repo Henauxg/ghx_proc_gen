@@ -1,50 +1,38 @@
 use std::marker::PhantomData;
 
-use bevy::{
-    app::{App, Plugin, PreUpdate, Startup, Update},
-    color::{
-        palettes::css::{GREEN, YELLOW_GREEN},
-        Alpha, Color,
-    },
-    ecs::{
-        component::Component,
-        message::Messages,
-        query::With,
-        schedule::IntoScheduleConfigs,
-        system::{Commands, Query, Res, ResMut},
-    },
-    gizmos::config::GizmoConfigStore,
-    input::{
-        common_conditions::input_just_pressed,
-        keyboard::KeyCode,
-        mouse::{MouseButton, MouseWheel},
-        ButtonInput,
-    },
-    math::Vec3,
-    prelude::*,
-    text::{LineBreak, TextFont, TextLayout, TextSpan},
-    ui::{BackgroundColor, Node, PositionType, UiRect, Val},
+use bevy::app::{App, Plugin, PreUpdate, Startup, Update};
+use bevy::color::palettes::css::{GREEN, YELLOW_GREEN};
+use bevy::color::{Alpha, Color};
+use bevy::ecs::component::Component;
+use bevy::ecs::message::Messages;
+use bevy::ecs::query::With;
+use bevy::ecs::schedule::IntoScheduleConfigs;
+use bevy::ecs::system::{Commands, Query, Res, ResMut};
+use bevy::gizmos::config::GizmoConfigStore;
+use bevy::input::common_conditions::input_just_pressed;
+use bevy::input::keyboard::KeyCode;
+use bevy::input::mouse::{MouseButton, MouseWheel};
+use bevy::input::ButtonInput;
+use bevy::math::Vec3;
+use bevy::prelude::*;
+use bevy::text::{LineBreak, TextFont, TextLayout, TextSpan};
+use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, Val};
+use bevy_ghx_proc_gen::assets::BundleInserter;
+use bevy_ghx_proc_gen::bevy_egui::{self, EguiPlugin};
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::MarkersGroup;
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::{
+    toggle_debug_grids_visibilities, toggle_grid_markers_visibilities, GridDebugPlugin,
 };
-use bevy_ghx_proc_gen::{
-    assets::BundleInserter,
-    bevy_egui::{self, EguiPlugin},
-    bevy_ghx_grid::{
-        debug_plugin::{
-            markers::MarkersGroup, toggle_debug_grids_visibilities,
-            toggle_grid_markers_visibilities, GridDebugPlugin,
-        },
-        ghx_grid::coordinate_system::CoordinateSystem,
-    },
-    debug_plugin::{
-        cursor::{CursorsOverlaysRoot, CursorsPanelRoot},
-        egui_editor::{paint, toggle_editor, update_painting_state, EditorContext},
-        generation::{GenerationControl, GenerationControlStatus, GenerationViewMode},
-        DebugPluginConfig, ProcGenDebugPlugins,
-    },
-    insert_bundle_from_resource_to_spawned_nodes,
-    proc_gen::ghx_grid::cartesian::coordinates::CartesianCoordinates,
-    NodeBundleToClone,
+use bevy_ghx_proc_gen::debug_plugin::cursor::{CursorsOverlaysRoot, CursorsPanelRoot};
+use bevy_ghx_proc_gen::debug_plugin::egui_editor::{
+    paint, toggle_editor, update_painting_state, EditorContext,
 };
+use bevy_ghx_proc_gen::debug_plugin::generation::{
+    GenerationControl, GenerationControlStatus, GenerationViewMode,
+};
+use bevy_ghx_proc_gen::debug_plugin::{DebugPluginConfig, ProcGenDebugPlugins};
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
+use bevy_ghx_proc_gen::{insert_bundle_from_resource_to_spawned_cells, CellBundleToClone};
 
 use crate::anim::{animate_scale, ease_in_cubic, SpawningScaleAnimation};
 
@@ -67,7 +55,7 @@ impl<C: CoordinateSystem, A: BundleInserter> ProcGenExamplesPlugin<C, A> {
 const DEFAULT_SPAWN_ANIMATION_DURATION: f32 = 0.6;
 const FAST_SPAWN_ANIMATION_DURATION: f32 = 0.1;
 
-impl<C: CartesianCoordinates, A: BundleInserter> Plugin for ProcGenExamplesPlugin<C, A> {
+impl<C: CoordinateSystem, A: BundleInserter> Plugin for ProcGenExamplesPlugin<C, A> {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             MeshPickingPlugin,
@@ -81,7 +69,7 @@ impl<C: CartesianCoordinates, A: BundleInserter> Plugin for ProcGenExamplesPlugi
                 ..default()
             },
         ));
-        app.insert_resource(NodeBundleToClone(SpawningScaleAnimation::new(
+        app.insert_resource(CellBundleToClone(SpawningScaleAnimation::new(
             DEFAULT_SPAWN_ANIMATION_DURATION,
             self.assets_scale,
             ease_in_cubic,
@@ -93,7 +81,7 @@ impl<C: CartesianCoordinates, A: BundleInserter> Plugin for ProcGenExamplesPlugi
         app.add_systems(
             Update,
             (
-                insert_bundle_from_resource_to_spawned_nodes::<SpawningScaleAnimation>,
+                insert_bundle_from_resource_to_spawned_cells::<SpawningScaleAnimation>,
                 animate_scale,
                 (
                     toggle_visibility::<ExamplesUiRoot>,
@@ -107,7 +95,7 @@ impl<C: CartesianCoordinates, A: BundleInserter> Plugin for ProcGenExamplesPlugi
                 update_generation_control_ui,
                 // Quick adjust of the slowish spawn animation to be more snappy when painting
                 adjust_spawn_animation_when_painting
-                    .after(update_painting_state)
+                    .after(update_painting_state::<C>)
                     .before(paint::<C>),
             ),
         );
@@ -138,7 +126,7 @@ pub fn customize_grid_markers_gizmos_config(mut config_store: ResMut<GizmoConfig
 
 pub fn adjust_spawn_animation_when_painting(
     editor_contex: Res<EditorContext>,
-    mut spawn_animation: ResMut<NodeBundleToClone<SpawningScaleAnimation>>,
+    mut spawn_animation: ResMut<CellBundleToClone<SpawningScaleAnimation>>,
 ) {
     if editor_contex.painting {
         spawn_animation.0.duration_sec = FAST_SPAWN_ANIMATION_DURATION;
@@ -149,7 +137,7 @@ pub fn adjust_spawn_animation_when_painting(
 
 pub const DEFAULT_EXAMPLES_FONT_SIZE: f32 = 14.;
 
-/// Marker to find the container entity so we can show/hide the UI node
+/// Marks the root of the UI, to show or hide it.
 #[derive(Component)]
 pub struct ExamplesUiRoot;
 
@@ -281,8 +269,8 @@ pub fn update_generation_control_ui(
         *writer.color(text_entity, GENERATION_CONTROL_STATUS_TEXT_SECTION_ID) = color;
 
         * writer.text(text_entity, GENERATION_CONTROL_TEXT_SECTION_ID)=  format!(
-            "\nGenerationControl: skip_void_nodes: {}, pause_when_done: {}, pause_on_error: {}, pause_on_reinitialize: {}",
-            gen_control.skip_void_nodes,
+            "\nGenerationControl: skip_void_cells: {}, pause_when_done: {}, pause_on_error: {}, pause_on_reinitialize: {}",
+            gen_control.skip_void_cells,
             gen_control.pause_when_done,
             gen_control.pause_on_error,
             gen_control.pause_on_reinitialize

@@ -1,358 +1,324 @@
-use bevy::{
-    app::{App, Plugin, PostUpdate, Startup, Update},
-    asset::{Assets, Handle},
-    color::{Alpha, Color},
-    ecs::{
-        component::Component,
-        entity::Entity,
-        event::EntityEvent,
-        hierarchy::ChildOf,
-        message::{Message, MessageReader, MessageWriter},
-        observer::On,
-        query::{Changed, With, Without},
-        resource::Resource,
-        schedule::IntoScheduleConfigs,
-        system::{Commands, Local, Query, Res, ResMut},
-    },
-    input::{keyboard::KeyCode, ButtonInput},
-    light::NotShadowCaster,
-    math::{Vec2, Vec3},
-    mesh::Mesh,
-    pbr::{MeshMaterial3d, StandardMaterial},
-    picking::{
-        events::{PointerOut, PointerOver, PointerPress},
-        Pickable,
-    },
-    prelude::{Add, AlphaMode, Deref, DerefMut, Mesh3d, PointerButton, TextUiWriter},
-    shape::Cuboid,
-    sprite::Sprite,
-    transform::components::Transform,
-    utils::default,
+//! The cursors that follow the mouse.
+
+use std::fmt::Debug;
+use std::ops::Deref;
+
+use bevy::app::{App, PostUpdate, Startup, Update};
+use bevy::asset::{Assets, Handle, RenderAssetUsages};
+use bevy::color::Color;
+use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::event::EntityEvent;
+use bevy::ecs::hierarchy::ChildOf;
+use bevy::ecs::lifecycle::Add;
+use bevy::ecs::message::{Message, MessageReader, MessageWriter};
+use bevy::ecs::observer::On;
+use bevy::ecs::query::{Changed, With, Without};
+use bevy::ecs::resource::Resource;
+use bevy::ecs::system::{Commands, Local, Query, Res, ResMut};
+use bevy::input::keyboard::KeyCode;
+use bevy::input::ButtonInput;
+use bevy::light::NotShadowCaster;
+use bevy::material::AlphaMode;
+use bevy::math::{Vec2, Vec3};
+use bevy::mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
+use bevy::pbr::{MeshMaterial3d, StandardMaterial};
+use bevy::picking::events::{PointerOut, PointerOver, PointerPress};
+use bevy::picking::pointer::PointerButton;
+use bevy::picking::Pickable;
+use bevy::prelude::{Deref, DerefMut};
+use bevy::sprite::Sprite;
+use bevy::transform::components::Transform;
+use bevy::ui::widget::TextUiWriter;
+use bevy::utils::default;
+use bevy_ghx_grid::debug_plugin::markers::MarkerDespawnEvent;
+use bevy_ghx_grid::debug_plugin::view::{DebugGridView, DebugGridView2d, DebugGridView3d};
+use ghx_proc_gen::generator::Generator;
+use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_proc_gen::ghx_grid::grid::GridIndex;
+use ghx_proc_gen::ghx_grid::layout::GridLayout;
+use ghx_proc_gen::ghx_grid::position::{GridDelta, GridPosition};
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
+
+use crate::events::GenerationResetEvent;
+use crate::grid_cell::{CursorTarget, GridCell};
+use crate::named_observer::add_named_observer;
+
+use super::cursor::{
+    self, Cursor, CursorAxis, CursorBehavior, CursorInfo, CursorMarkerSettings, CursorsPanelText,
+    SelectCursor, SelectionCursorMarkerSettings, TargetedCell,
 };
-use bevy_ghx_grid::{
-    debug_plugin::{
-        get_translation_from_grid_coords_3d,
-        markers::{GridMarker, MarkerDespawnEvent},
-        view::{DebugGridView, DebugGridView2d, DebugGridView3d},
-    },
-    ghx_grid::{coordinate_system::CoordinateSystem, direction::Direction},
-};
-use ghx_proc_gen::{
-    generator::Generator,
-    ghx_grid::cartesian::{coordinates::CartesianCoordinates, grid::CartesianGrid},
-    NodeIndex,
-};
-use std::{fmt::Debug, marker::PhantomData};
+use super::generation::ActiveGeneration;
+use super::plugin::{CursorUiMode, ProcGenKeyBindings};
 
-use crate::{
-    add_named_observer,
-    debug_plugin::{
-        cursor::{setup_cursor, setup_cursors_overlays, SelectionCursorMarkerSettings},
-        CursorUiMode,
-    },
-    CursorTarget, GenerationResetEvent, GridNode,
-};
+/// Adds what the mouse needs on the grids of every coordinate system.
+pub(super) fn add_shared_systems(app: &mut App, cursor_ui_mode: CursorUiMode) {
+    use bevy::ecs::schedule::IntoScheduleConfigs;
 
-use super::{
-    cursor::{
-        cursor_info_to_string, Cursor, CursorBehavior, CursorInfo, CursorMarkerSettings,
-        CursorsPanelText, SelectCursor, TargetedNode, OVER_CURSOR_SECTION_INDEX,
-    },
-    generation::ActiveGeneration,
-    DebugPluginConfig, ProcGenKeyBindings,
-};
-
-/// Picking plugin for the [super::ProcGenDebugRunnerPlugin]
-#[derive(Default)]
-pub(crate) struct ProcGenDebugPickingPlugin<C: CartesianCoordinates> {
-    /// Used to configure how the cursors UI should be displayed
-    pub cursor_ui_mode: CursorUiMode,
-    #[doc(hidden)]
-    pub typestate: PhantomData<C>,
-}
-
-impl<C: CartesianCoordinates> Plugin for ProcGenDebugPickingPlugin<C> {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<CursorTargetAssets>()
-            .init_resource::<OverCursorMarkerSettings>();
-
-        app.add_message::<NodeOverMessage>()
-            .add_message::<NodeOutMessage>()
-            .add_message::<NodeSelectedMessage>();
-
-        app.add_systems(
+    app.init_resource::<CursorTargetAssets>()
+        .init_resource::<OverCursorMarkerSettings>()
+        .add_message::<CellOverMessage>()
+        .add_message::<CellOutMessage>()
+        .add_message::<CellSelectedMessage>()
+        .add_systems(
             Startup,
             (
                 setup_picking_assets,
-                setup_cursor::<C, OverCursor>.after(setup_cursors_overlays),
+                cursor::setup_cursor::<OverCursor>.after(cursor::setup_cursors_overlays),
             ),
         )
-        .add_systems(
-            Update,
+        .add_systems(Update, picking_remove_previous_over_cursor);
+    add_named_observer!(insert_cursor_picking_handlers_on_grid_cells, app);
+    add_named_observer!(update_over_cursor_on_generation_reset, app);
+
+    if cursor_ui_mode == CursorUiMode::Panel {
+        app.add_systems(PostUpdate, update_over_cursor_panel_text);
+    }
+}
+
+/// Adds the systems that handle the mouse on the grids of one coordinate system.
+pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
+    use bevy::ecs::schedule::IntoScheduleConfigs;
+
+    app.add_systems(
+        Update,
+        (
+            // After a click on a target, the editor needs this target until the end of the frame.
+            update_cursor_targets_cells::<C>.before(picking_remove_previous_over_cursor),
             (
-                update_cursor_targets_nodes::<C>,
-                (
-                    picking_remove_previous_over_cursor::<C>,
-                    picking_update_cursors_position::<
-                        C,
-                        OverCursorMarkerSettings,
-                        OverCursor,
-                        NodeOverMessage,
-                    >,
-                    picking_update_cursors_position::<
-                        C,
-                        SelectionCursorMarkerSettings,
-                        SelectCursor,
-                        NodeSelectedMessage,
-                    >,
-                )
-                    .chain(),
-            ),
-        );
-        add_named_observer!(insert_cursor_picking_handlers_on_grid_nodes::<C>, app);
-        add_named_observer!(update_over_cursor_on_generation_reset::<C>, app);
-
-        if self.cursor_ui_mode == CursorUiMode::Panel {
-            app.add_systems(PostUpdate, update_over_cursor_panel_text);
-        }
-    }
+                picking_update_cursors_position::<
+                    C,
+                    OverCursorMarkerSettings,
+                    OverCursor,
+                    CellOverMessage,
+                >,
+                picking_update_cursors_position::<
+                    C,
+                    SelectionCursorMarkerSettings,
+                    SelectCursor,
+                    CellSelectedMessage,
+                >,
+            )
+                .chain()
+                .after(picking_remove_previous_over_cursor),
+        ),
+    );
 }
 
-impl<C: CartesianCoordinates> ProcGenDebugPickingPlugin<C> {
-    /// Constructor
-    pub fn new(config: &DebugPluginConfig) -> Self {
-        Self {
-            cursor_ui_mode: config.cursor_ui_mode,
-            ..Default::default()
-        }
-    }
-}
-
-/// Used to customize the color of the Over cursor [GridMarker]
-#[derive(Resource)]
+/// The color of the marker on the cell under the mouse.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct OverCursorMarkerSettings(pub Color);
+
 impl Default for OverCursorMarkerSettings {
     fn default() -> Self {
         Self(Color::srgb(0.85, 0.85, 0.73))
     }
 }
+
 impl CursorMarkerSettings for OverCursorMarkerSettings {
     fn color(&self) -> Color {
         self.0
     }
 }
 
-/// Main component for the Over cursor
-#[derive(Component, Debug)]
+/// Marks the cursor on the cell under the mouse.
+#[derive(Component, Clone, Copy, Debug, Default)]
 pub struct OverCursor;
+
 impl CursorBehavior for OverCursor {
-    fn new() -> Self {
-        Self
-    }
-    fn updates_active_gen() -> bool {
+    fn updates_active_generation() -> bool {
         false
     }
 }
 
-/// Event raised when a node starts being overed by a mouse pointer
-#[derive(Message, Deref, DerefMut, Debug, Clone)]
-pub struct NodeOverMessage(pub Entity);
-impl From<Entity> for NodeOverMessage {
+/// The mouse is now over the entity of this cell.
+#[derive(Message, Deref, DerefMut, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellOverMessage(pub Entity);
+
+impl From<Entity> for CellOverMessage {
     fn from(target: Entity) -> Self {
-        NodeOverMessage(target)
+        Self(target)
     }
 }
 
-/// Event raised when a node stops being overed by a mouse pointer
-#[derive(Message, Deref, DerefMut)]
-pub struct NodeOutMessage(pub Entity);
-impl From<Entity> for NodeOutMessage {
+/// The mouse is no longer over the entity of this cell.
+#[derive(Message, Deref, DerefMut, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellOutMessage(pub Entity);
+
+impl From<Entity> for CellOutMessage {
     fn from(target: Entity) -> Self {
-        NodeOutMessage(target)
+        Self(target)
     }
 }
 
-/// Event raised when a node is selected by a mouse pointer
-#[derive(Message, Deref, DerefMut)]
-pub struct NodeSelectedMessage(pub Entity);
-impl From<Entity> for NodeSelectedMessage {
+/// The user clicked on the entity of this cell.
+#[derive(Message, Deref, DerefMut, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellSelectedMessage(pub Entity);
+
+impl From<Entity> for CellSelectedMessage {
     fn from(target: Entity) -> Self {
-        NodeSelectedMessage(target)
+        Self(target)
     }
 }
 
-/// System that inserts picking event handlers to entites with an added [GridNode] component
-pub fn insert_cursor_picking_handlers_on_grid_nodes<C: CoordinateSystem>(
-    trigger: On<Add<GridNode>>,
+/// Makes each new cell send the messages [`CellOverMessage`], [`CellOutMessage`] and
+/// [`CellSelectedMessage`].
+pub fn insert_cursor_picking_handlers_on_grid_cells(
+    new_cell: On<Add<GridCell>>,
     mut commands: Commands,
 ) {
     commands
-        .entity(trigger.event().entity)
+        .entity(new_cell.event().entity)
         .insert(Pickable::default())
-        .observe(retransmit_event::<PointerOver, NodeOverMessage>)
-        .observe(retransmit_event::<PointerOut, NodeOutMessage>)
+        .observe(retransmit_event::<PointerOver, CellOverMessage>)
+        .observe(retransmit_event::<PointerOut, CellOutMessage>)
         .observe(
             |pressed: On<PointerPress>,
-             mut selection_events: MessageWriter<NodeSelectedMessage>| {
+             mut selection_events: MessageWriter<CellSelectedMessage>| {
                 if pressed.event().button == PointerButton::Primary {
-                    selection_events.write(NodeSelectedMessage(pressed.event().entity));
+                    selection_events.write(CellSelectedMessage(pressed.event().entity));
                 }
             },
         );
 }
 
-fn retransmit_event<PE: EntityEvent + Clone + Debug, NE: Message + From<Entity>>(
-    pointer_ev_trigger: On<PE>,
-    mut events: MessageWriter<NE>,
+fn retransmit_event<E: EntityEvent + Clone + Debug, M: Message + From<Entity>>(
+    pointer_event: On<E>,
+    mut messages: MessageWriter<M>,
 ) {
-    events.write(NE::from(pointer_ev_trigger.event().event_target()));
+    messages.write(M::from(pointer_event.event().event_target()));
 }
 
-/// System that update the over cursor UI panel
+/// Shows the information about the cell under the mouse in the panel.
 pub fn update_over_cursor_panel_text(
-    mut writer: TextUiWriter,
-    mut cursors_panel_text: Query<Entity, With<CursorsPanelText>>,
+    writer: TextUiWriter,
+    cursors_panel_text: Query<Entity, With<CursorsPanelText>>,
     updated_cursors: Query<(&CursorInfo, &Cursor), (Changed<CursorInfo>, With<OverCursor>)>,
 ) {
     if let Ok((cursor_info, cursor)) = updated_cursors.single() {
-        for panel_entity in &mut cursors_panel_text {
-            let mut ui_text = writer.text(panel_entity, OVER_CURSOR_SECTION_INDEX);
-            match &cursor.0 {
-                Some(overed_node) => {
-                    *ui_text = format!(
-                        "Hovered:\n{}",
-                        cursor_info_to_string(overed_node, cursor_info)
-                    );
-                }
-                None => ui_text.clear(),
-            }
-        }
+        let cell = cursor.0.as_ref();
+        let text = cell.map(|cell| {
+            let info = cursor::cursor_info_to_string(cell, cursor_info);
+            format!("Hovered:\n{info}")
+        });
+        let section = cursor::OVER_CURSOR_SECTION_INDEX;
+        cursor::set_panel_text(
+            writer,
+            cursors_panel_text,
+            section,
+            text.unwrap_or_default(),
+        );
     }
 }
 
-/// Observer updating the Over [Cursor] based on [GenerationResetEvent]
-pub fn update_over_cursor_on_generation_reset<C: CoordinateSystem>(
-    trigger: On<GenerationResetEvent>,
+/// Removes the cursor under the mouse if its grid starts again. The cell is despawned, so there is
+/// no [`CellOutMessage`].
+pub fn update_over_cursor_on_generation_reset(
+    reset: On<GenerationResetEvent>,
     mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut over_cursor: Query<&mut Cursor, With<OverCursor>>,
 ) {
     let Ok(mut cursor) = over_cursor.single_mut() else {
         return;
     };
-
-    // If there is an Over cursor, force despawn it, since we will despawn the underlying node there won't be any NodeOutEvent.
-    if let Some(overed_node) = &cursor.0 {
-        if overed_node.grid == trigger.event().0 {
-            marker_events.write(MarkerDespawnEvent::Marker(overed_node.marker));
-            cursor.0 = None;
-        }
+    if cursor.0.is_some_and(|cell| cell.grid == reset.event().0) {
+        cursor::clear_cursor(&mut cursor, &mut marker_events);
     }
 }
 
-/// System used to update cursor positions from picking events
+/// Moves a cursor to the cell of the last message.
 pub fn picking_update_cursors_position<
-    C: CartesianCoordinates,
-    CS: CursorMarkerSettings,
-    CB: CursorBehavior,
-    PE: Message + std::ops::DerefMut<Target = Entity>,
+    C: CoordinateSystem,
+    S: CursorMarkerSettings,
+    B: CursorBehavior,
+    M: Message + Deref<Target = Entity>,
 >(
     mut commands: Commands,
-    cursor_marker_settings: Res<CS>,
+    marker_settings: Res<S>,
     mut active_generation: ResMut<ActiveGeneration>,
-    mut events: MessageReader<PE>,
+    mut messages: MessageReader<M>,
     mut marker_events: MessageWriter<MarkerDespawnEvent>,
-    grid_nodes: Query<(&GridNode, &ChildOf)>,
-    mut cursor: Query<&mut Cursor, With<CB>>,
-    generations: Query<(Entity, &CartesianGrid<C>), With<Generator<C, CartesianGrid<C>>>>,
+    grid_cells: Query<(&GridCell, &ChildOf)>,
+    mut cursor: Query<&mut Cursor, With<B>>,
+    generations: Query<&RegularGrid<C>, With<Generator<C, RegularGrid<C>>>>,
 ) {
-    if let Some(event) = events.read().last() {
-        let Ok(mut cursor) = cursor.single_mut() else {
-            return;
-        };
-        let Ok((node, node_parent)) = grid_nodes.get(*event.deref()) else {
-            return;
-        };
-
-        let picked_grid_entity = node_parent.parent();
-        let update_cursor = match &cursor.0 {
-            Some(targeted_node) => {
-                if (targeted_node.grid != picked_grid_entity) || (targeted_node.index != node.0) {
-                    marker_events.write(MarkerDespawnEvent::Marker(targeted_node.marker));
-                    true
-                } else {
-                    false
-                }
-            }
-            None => true,
-        };
-
-        if update_cursor {
-            let Ok((gen_entity, grid)) = generations.get(picked_grid_entity) else {
-                return;
-            };
-
-            if CB::updates_active_gen() {
-                active_generation.0 = Some(gen_entity);
-            }
-            let position = grid.pos_from_index(node.0);
-            let marker = commands
-                .spawn(GridMarker::new(cursor_marker_settings.color(), position))
-                .id();
-            commands.entity(picked_grid_entity).add_child(marker);
-            cursor.0 = Some(TargetedNode {
-                grid: picked_grid_entity,
-                index: node.0,
-                position,
-                marker,
-            });
-        }
+    let Some(message) = messages.read().last() else {
+        return;
+    };
+    let Ok(mut cursor) = cursor.single_mut() else {
+        return;
+    };
+    let Ok((&GridCell(cell_index), grid_entity)) = grid_cells.get(**message) else {
+        return;
+    };
+    let grid_entity = grid_entity.parent();
+    let is_same_cell = |cell: TargetedCell| cell.grid == grid_entity && cell.index == cell_index;
+    if cursor.0.is_some_and(is_same_cell) {
+        return;
     }
+    let Ok(grid) = generations.get(grid_entity) else {
+        return;
+    };
+
+    if B::updates_active_generation() {
+        active_generation.0 = Some(grid_entity);
+    }
+    cursor::clear_cursor(&mut cursor, &mut marker_events);
+    cursor.0 = cursor::spawn_marker_and_create_cursor(
+        &mut commands,
+        grid_entity,
+        grid,
+        cell_index,
+        marker_settings.color(),
+    );
 }
 
-/// System used to remove an Over cursor on a [NodeOutMessage]
-pub fn picking_remove_previous_over_cursor<C: CoordinateSystem>(
-    mut out_events: MessageReader<NodeOutMessage>,
+/// Removes the cursor under the mouse when the mouse leaves its cell.
+pub fn picking_remove_previous_over_cursor(
+    mut out_messages: MessageReader<CellOutMessage>,
     mut marker_events: MessageWriter<MarkerDespawnEvent>,
-    mut nodes: Query<&GridNode>,
+    cells: Query<&GridCell>,
     mut over_cursor: Query<&mut Cursor, With<OverCursor>>,
 ) {
-    if let Some(event) = out_events.read().last() {
-        let Ok(mut cursor) = over_cursor.single_mut() else {
-            return;
-        };
-        let Some(overed_node) = &cursor.0 else {
-            return;
-        };
-        if let Ok(node) = nodes.get_mut(**event) {
-            if overed_node.index == node.0 {
-                marker_events.write(MarkerDespawnEvent::Marker(overed_node.marker));
-                cursor.0 = None;
-            }
+    let Some(message) = out_messages.read().last() else {
+        return;
+    };
+    let Ok(mut cursor) = over_cursor.single_mut() else {
+        return;
+    };
+    let Ok(&GridCell(cell_index)) = cells.get(**message) else {
+        return;
+    };
+    if cursor.0.is_some_and(|cell| cell.index == cell_index) {
+        cursor::clear_cursor(&mut cursor, &mut marker_events);
+    }
+}
+
+/// How the [`CursorTarget`] cells look.
+#[derive(Resource, Clone, Debug)]
+pub struct CursorTargetAssets {
+    color: Color,
+    /// The size of a target, compared to its cell.
+    scale: f32,
+    material_3d: Handle<StandardMaterial>,
+}
+
+impl Default for CursorTargetAssets {
+    fn default() -> Self {
+        Self {
+            color: Color::srgba(1.0, 1.0, 1.0, 0.15),
+            scale: 0.9,
+            material_3d: Handle::default(),
         }
     }
 }
 
-/// Settings and assets used by the [CursorTarget]
-#[derive(Resource, Default)]
-pub struct CursorTargetAssets {
-    color: Color,
-    base_size: f32,
-    target_mesh_3d: Handle<Mesh>,
-    target_mat_3d: Handle<StandardMaterial>,
-}
-
-/// System used to insert default values into [CursorTargetAssets]
+/// Creates the material of the [`CursorTargetAssets`].
 pub fn setup_picking_assets(
-    mut meshes: ResMut<Assets<Mesh>>,
     mut standard_materials: ResMut<Assets<StandardMaterial>>,
     mut cursor_target_assets: ResMut<CursorTargetAssets>,
 ) {
-    cursor_target_assets.color = Color::WHITE.with_alpha(0.15);
-    cursor_target_assets.base_size = 0.9;
-    cursor_target_assets.target_mesh_3d = meshes.add(Mesh::from(Cuboid {
-        half_size: Vec3::splat(cursor_target_assets.base_size / 2.),
-    }));
-    cursor_target_assets.target_mat_3d = standard_materials.add(StandardMaterial {
+    cursor_target_assets.material_3d = standard_materials.add(StandardMaterial {
         base_color: cursor_target_assets.color,
         alpha_mode: AlphaMode::Blend,
         unlit: true,
@@ -360,256 +326,193 @@ pub fn setup_picking_assets(
     });
 }
 
-/// Local system resource used to cache and track cursor targets current siutation
-#[derive(Default)]
+/// The selected cell and the axis for which there are [`CursorTarget`] cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ActiveCursorTargets {
-    /// Current axis
-    pub axis: Direction,
-    /// Current source node
-    pub from_node: NodeIndex,
+    /// The axis whose key is pressed.
+    pub axis: CursorAxis,
+    /// The entity of the grid.
+    pub grid: Entity,
+    /// The selected cell.
+    pub from_cell: GridIndex,
 }
 
-/// System that spawn & despawn the cursor targets
-pub fn update_cursor_targets_nodes<C: CartesianCoordinates>(
-    mut local_active_cursor_targets: Local<Option<ActiveCursorTargets>>,
+/// Shows [`CursorTarget`] cells while the key of an axis is pressed, so that the user can point at
+/// cells that have no model yet: those in line with the selected cell on this axis, and those of
+/// the plane across this axis.
+///
+/// With a [`DebugGridView2d`], they are the column and the row of the selected cell for X and Y,
+/// and its whole layer for Z.
+pub fn update_cursor_targets_cells<C: CoordinateSystem>(
+    mut active_targets: Local<Option<ActiveCursorTargets>>,
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     cursor_target_assets: Res<CursorTargetAssets>,
-    proc_gen_key_bindings: Res<ProcGenKeyBindings>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    key_bindings: Res<ProcGenKeyBindings>,
     mut marker_events: MessageWriter<MarkerDespawnEvent>,
     selection_cursor: Query<&Cursor, With<SelectCursor>>,
     mut over_cursor: Query<&mut Cursor, (With<OverCursor>, Without<SelectCursor>)>,
-    grids_with_cam3d: Query<(&CartesianGrid<C>, &DebugGridView), With<DebugGridView3d>>,
-    grids_with_cam2d: Query<
-        (&CartesianGrid<C>, &DebugGridView),
+    grids_3d: Query<(&RegularGrid<C>, &DebugGridView), With<DebugGridView3d>>,
+    grids_2d: Query<
+        (&RegularGrid<C>, &DebugGridView),
         (With<DebugGridView2d>, Without<DebugGridView3d>),
     >,
-    cursor_targets: Query<Entity, With<CursorTarget>>,
+    cursor_targets: Query<(Entity, &ChildOf), With<CursorTarget>>,
 ) {
-    let Ok(selection_cursor) = selection_cursor.single() else {
+    let selected_cell = selection_cursor.single().ok().and_then(|cursor| cursor.0);
+    // The selected grid can have another coordinate system.
+    let selected_cell =
+        selected_cell.filter(|cell| grids_3d.contains(cell.grid) || grids_2d.contains(cell.grid));
+    let axis = CursorAxis::pressed(&keys, &key_bindings);
+    let new_targets = axis.zip(selected_cell).map(|(axis, cell)| {
+        let targets = ActiveCursorTargets {
+            axis,
+            grid: cell.grid,
+            from_cell: cell.index,
+        };
+        (targets, cell)
+    });
+    let is_same = *active_targets == new_targets.map(|(targets, _)| targets);
+    if is_same {
         return;
-    };
-    let Some(selected_node) = &selection_cursor.0 else {
-        return;
-    };
+    }
 
-    let axis_selection = if keys.pressed(proc_gen_key_bindings.cursor_x_axis) {
-        Some(Direction::XForward)
-    } else if keys.pressed(proc_gen_key_bindings.cursor_y_axis) {
-        Some(Direction::YForward)
-    } else if keys.pressed(proc_gen_key_bindings.cursor_z_axis) {
-        Some(Direction::ZForward)
-    } else {
-        None
-    };
-
-    if let Some(axis) = axis_selection {
-        if let Some(active_targets) = local_active_cursor_targets.as_mut() {
-            if selected_node.index != active_targets.from_node {
-                despawn_cursor_targets(
-                    &mut commands,
-                    &mut marker_events,
-                    &cursor_targets,
-                    &mut over_cursor,
-                );
-                spawn_cursor_targets(
-                    &mut commands,
-                    &cursor_target_assets,
-                    selected_node,
-                    axis,
-                    &grids_with_cam3d,
-                    &grids_with_cam2d,
-                );
-
-                active_targets.from_node = selected_node.index;
-                active_targets.axis = axis;
+    if let Some(ActiveCursorTargets { grid, .. }) = *active_targets {
+        for (cursor_target, parent) in &cursor_targets {
+            if parent.parent() == grid {
+                commands.entity(cursor_target).despawn();
             }
-        } else {
-            spawn_cursor_targets(
-                &mut commands,
-                &cursor_target_assets,
-                selected_node,
-                axis,
-                &grids_with_cam3d,
-                &grids_with_cam2d,
-            );
-
-            *local_active_cursor_targets = Some(ActiveCursorTargets {
-                axis,
-                from_node: selected_node.index,
-            });
         }
-    } else if local_active_cursor_targets.is_some() {
-        *local_active_cursor_targets = None;
-        despawn_cursor_targets(
-            &mut commands,
-            &mut marker_events,
-            &cursor_targets,
-            &mut over_cursor,
-        );
-    }
-}
-
-/// Function used to despawn all cursor targets and eventually the attached over cursor
-pub fn despawn_cursor_targets(
-    commands: &mut Commands,
-    marker_events: &mut MessageWriter<MarkerDespawnEvent>,
-    cursor_targets: &Query<Entity, With<CursorTarget>>,
-    over_cursor: &mut Query<&mut Cursor, (With<OverCursor>, Without<SelectCursor>)>,
-) {
-    for cursor_target in cursor_targets.iter() {
-        commands.entity(cursor_target).despawn();
-    }
-    if let Ok(mut over_cursor) = over_cursor.single_mut() {
-        // If there is an Over cursor, force despawn it, since we will despawn the underlying node there won't be any NodeOutEvent.
-        if let Some(grid_cursor) = &over_cursor.0 {
-            marker_events.write(MarkerDespawnEvent::Marker(grid_cursor.marker));
-            over_cursor.0 = None;
+        // There is no `CellOutMessage` for a despawned cell.
+        if let Ok(mut over_cursor) = over_cursor.single_mut() {
+            if over_cursor.0.is_some_and(|cell| cell.grid == grid) {
+                cursor::clear_cursor(&mut over_cursor, &mut marker_events);
+            }
         }
+    }
+    *active_targets = new_targets.map(|(targets, _)| targets);
+
+    let Some((targets, cell)) = new_targets else {
+        return;
     };
-}
-
-/// Function used to spawn cursor targets
-pub fn spawn_cursor_targets<C: CartesianCoordinates>(
-    commands: &mut Commands,
-    cursor_target_assets: &Res<CursorTargetAssets>,
-    selected_node: &TargetedNode,
-    axis: Direction,
-    grids_with_cam3d: &Query<(&CartesianGrid<C>, &DebugGridView), With<DebugGridView3d>>,
-    grids_with_cam2d: &Query<
-        (&CartesianGrid<C>, &DebugGridView),
-        (With<DebugGridView2d>, Without<DebugGridView3d>),
-    >,
-) {
-    if let Ok((grid, grid_view)) = grids_with_cam3d.get(selected_node.grid) {
-        spawn_cursor_targets_3d(
-            commands,
-            cursor_target_assets,
-            axis,
-            selected_node,
-            grid,
-            &grid_view.node_size,
-        );
-    } else if let Ok((grid, grid_view)) = grids_with_cam2d.get(selected_node.grid) {
-        spawn_cursor_targets_2d(
-            commands,
-            cursor_target_assets,
-            axis,
-            selected_node,
-            grid,
-            &grid_view.node_size,
-        );
-    }
-}
-
-/// Function used to spawn cursor targets when using a 3d camera
-pub fn spawn_cursor_targets_3d<C: CartesianCoordinates>(
-    commands: &mut Commands,
-    cursor_target_assets: &Res<CursorTargetAssets>,
-    axis: Direction,
-    selected_node: &TargetedNode,
-    grid: &CartesianGrid<C>,
-    node_size: &Vec3,
-) {
-    let mut spawn_cursor_target = |x: u32, y: u32, z: u32| {
-        let translation = get_translation_from_grid_coords_3d(x, y, z, node_size);
-        let helper_node_entity = commands
-            .spawn((
-                GridNode(grid.index_from_coords(x, y, z)),
+    if let Ok((grid, view)) = grids_3d.get(cell.grid) {
+        let layout = view.layout();
+        let mesh = meshes.add(cell_mesh::<C>(&layout, cursor_target_assets.scale));
+        for (index, target) in target_cells(grid, |target| is_target_3d(targets.axis, cell, target))
+        {
+            let centre = Vec3::from(layout.cell_centre(grid, target));
+            commands.spawn((
+                GridCell(index),
                 CursorTarget,
                 NotShadowCaster,
-                Transform::from_translation(translation).with_scale(*node_size),
-                Mesh3d(cursor_target_assets.target_mesh_3d.clone()),
-                MeshMaterial3d(cursor_target_assets.target_mat_3d.clone()),
-            ))
-            .id();
-        commands
-            .entity(selected_node.grid)
-            .add_child(helper_node_entity);
-    };
-
-    match axis {
-        Direction::XForward => {
-            for x in 0..grid.size_x() {
-                spawn_cursor_target(x, selected_node.position.y, selected_node.position.z);
-            }
-            for y in 0..grid.size_y() {
-                for z in 0..grid.size_z() {
-                    spawn_cursor_target(selected_node.position.x, y, z);
-                }
-            }
+                Transform::from_translation(centre),
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(cursor_target_assets.material_3d.clone()),
+                ChildOf(cell.grid),
+            ));
         }
-        Direction::YForward => {
-            for y in 0..grid.size_y() {
-                spawn_cursor_target(selected_node.position.x, y, selected_node.position.z);
-            }
-            for x in 0..grid.size_x() {
-                for z in 0..grid.size_z() {
-                    spawn_cursor_target(x, selected_node.position.y, z);
-                }
-            }
+    } else if let Ok((grid, view)) = grids_2d.get(cell.grid) {
+        let layout = view.layout();
+        let size = sprite_size::<C>(&layout) * cursor_target_assets.scale;
+        for (index, target) in target_cells(grid, |target| is_target_2d(targets.axis, cell, target))
+        {
+            let mut centre = Vec3::from(layout.cell_centre(grid, target));
+            // In front of the models of the cell
+            centre.z += view.cell_size.z;
+            commands.spawn((
+                GridCell(index),
+                CursorTarget,
+                Transform::from_translation(centre),
+                Sprite::from_color(cursor_target_assets.color, size),
+                ChildOf(cell.grid),
+            ));
         }
-        Direction::ZForward => {
-            for z in 0..grid.size_z() {
-                spawn_cursor_target(selected_node.position.x, selected_node.position.y, z);
-            }
-            for x in 0..grid.size_x() {
-                for y in 0..grid.size_y() {
-                    spawn_cursor_target(x, y, selected_node.position.z);
-                }
-            }
-        }
-        _ => {}
     }
 }
 
-/// Function used to spawn cursor targets when using a 2d camera
-pub fn spawn_cursor_targets_2d<C: CartesianCoordinates>(
-    commands: &mut Commands,
-    cursor_target_assets: &Res<CursorTargetAssets>,
-    axis: Direction,
-    selected_node: &TargetedNode,
-    grid: &CartesianGrid<C>,
-    node_size: &Vec3,
-) {
-    let mut spawn_cursor_target = |x: u32, y: u32, z: u32| {
-        let mut translation = get_translation_from_grid_coords_3d(x, y, z, node_size);
-        translation.z += node_size.z;
-        let helper_node_entity = commands
-            .spawn((
-                GridNode(grid.index_from_coords(x, y, z)),
-                CursorTarget,
-                Transform::from_translation(translation).with_scale(*node_size),
-                // TODO: Here MaterialMesh2dBundle + PickableBundle::default() did not interact with picking. Not sure why yet. Using Sprite instead.
-                Sprite {
-                    color: cursor_target_assets.color,
-                    custom_size: Some(Vec2::splat(cursor_target_assets.base_size)),
-                    ..default()
-                },
-                Pickable::default(),
-            ))
-            .id();
-        commands
-            .entity(selected_node.grid)
-            .add_child(helper_node_entity);
-    };
+fn target_cells<'grid, C: CoordinateSystem>(
+    grid: &'grid RegularGrid<C>,
+    is_target: impl Fn(GridPosition) -> bool + 'grid,
+) -> impl Iterator<Item = (GridIndex, GridPosition)> + 'grid {
+    let cells = grid
+        .indexes()
+        .filter_map(|index| Some((index, grid.pos_from_index(index)?)));
+    cells.filter(move |&(_, position)| is_target(position))
+}
 
+fn is_target_3d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) -> bool {
+    let selected = selected.position;
+    let is_same_x = target.x == selected.x;
+    let is_same_y = target.y == selected.y;
+    let is_same_z = target.z == selected.z;
     match axis {
-        Direction::XForward | Direction::YForward => {
-            for x in 0..grid.size_x() {
-                spawn_cursor_target(x, selected_node.position.y, selected_node.position.z);
-            }
-            for y in 0..grid.size_y() {
-                spawn_cursor_target(selected_node.position.x, y, selected_node.position.z);
-            }
-        }
-        Direction::ZForward => {
-            for x in 0..grid.size_x() {
-                for y in 0..grid.size_y() {
-                    spawn_cursor_target(x, y, selected_node.position.z);
-                }
-            }
-        }
-        _ => {}
+        CursorAxis::X => is_same_x || (is_same_y && is_same_z),
+        CursorAxis::Y => is_same_y || (is_same_x && is_same_z),
+        CursorAxis::Z => is_same_z || (is_same_x && is_same_y),
     }
+}
+
+fn is_target_2d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) -> bool {
+    let selected = selected.position;
+    let is_in_layer = target.z == selected.z;
+    match axis {
+        CursorAxis::X | CursorAxis::Y => {
+            is_in_layer && (target.x == selected.x || target.y == selected.y)
+        }
+        CursorAxis::Z => is_in_layer,
+    }
+}
+
+/// Returns the shape of a cell, around its centre.
+fn cell_mesh<C: CoordinateSystem>(layout: &GridLayout, scale: f32) -> Mesh {
+    let system = C::default();
+    let cell = GridPosition::default();
+    let height = Vec3::from(layout.offset::<C>(cell, system.delta(cell, system.up(), 1)));
+    let half_height = height / 2.0;
+    let corners: Vec<Vec3> = layout
+        .cell_corners::<C>()
+        .into_iter()
+        .map(Vec3::from)
+        .collect();
+    let next_corners = corners.iter().cycle().skip(1);
+
+    // The corners of a triangle are counter-clockwise, seen from the outside.
+    let mut points = Vec::new();
+    for (&corner, &next) in corners.iter().zip(next_corners) {
+        let [bottom, next_bottom] = [corner, next].map(|corner| corner - half_height);
+        let [top, next_top] = [corner, next].map(|corner| corner + half_height);
+        points.extend([half_height, top, next_top]);
+        points.extend([-half_height, next_bottom, bottom]);
+        points.extend([bottom, next_bottom, next_top]);
+        points.extend([bottom, next_top, top]);
+    }
+    let points: Vec<[f32; 3]> = points
+        .into_iter()
+        .map(|point| (point * scale).to_array())
+        .collect();
+    let indices = (0..).zip(&points).map(|(index, _)| index);
+    let indices = Indices::U32(indices.collect());
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+    .with_computed_flat_normals()
+    .with_inserted_indices(indices)
+}
+
+/// Returns the size of a rectangle for each cell of a layer, without gaps or overlaps. The rows of
+/// a hex grid are closer to each other than the size of a cell.
+// The targets of a 2D view are sprites, because Bevy only reacts to the mouse on a mesh if the app
+// adds the `MeshPickingPlugin`.
+fn sprite_size<C: CoordinateSystem>(layout: &GridLayout) -> Vec2 {
+    let way = |dx, dy| {
+        let delta = GridDelta::new(dx, dy, 0);
+        Vec3::from(layout.offset::<C>(GridPosition::default(), delta)).abs()
+    };
+    // The next row is shifted on a hex grid, but not the one after it.
+    let size = way(1, 0) + way(0, 2) / 2.0;
+    size.truncate()
 }

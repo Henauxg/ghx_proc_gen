@@ -1,0 +1,41 @@
+built: 0:3r0
+set: 12:3r2
+restarted: 0:3r0 12:3r2
+step: 11:1r0
+step: 10:3r3 5:2r0
+step: 6:3r3 7:3r1 1:3r1
+step: 2:3r3
+step: 3:4r2
+step: 8:4r1
+step: 13:3r3
+step: 14:3r1
+step: 9:0r0
+step: 4:0r0
+step: 19:3r3
+step: 18:3r1
+step: 17:3r0
+step: 16:0r0
+step: 15:0r0
+# Seen by the observer
+cell: 12:3r2
+seed: 6311119817046432122
+cell: 0:3r0
+cell: 12:3r2
+cell: 11:1r0
+cell: 10:3r3
+cell: 5:2r0
+cell: 6:3r3
+cell: 7:3r1
+cell: 1:3r1
+cell: 2:3r3
+cell: 3:4r2
+cell: 8:4r1
+cell: 13:3r3
+cell: 14:3r1
+cell: 9:0r0
+cell: 4:0r0
+cell: 19:3r3
+cell: 18:3r1
+cell: 17:3r0
+cell: 16:0r0
+cell: 15:0r0

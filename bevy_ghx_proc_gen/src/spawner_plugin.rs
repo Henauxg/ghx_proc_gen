@@ -1,173 +1,230 @@
-use std::{marker::PhantomData, sync::Arc};
+//! The plugin that spawns the assets of the generated cells.
 
-use bevy::{
-    app::{App, Plugin},
-    camera::visibility::Visibility,
-    ecs::{
-        component::Component,
-        lifecycle::Add,
-        observer::On,
-        query::Without,
-        system::{Commands, Query},
-    },
-    math::Vec3,
-    platform::collections::HashSet,
-    prelude::{Children, Entity, With},
-};
-use ghx_proc_gen::{
-    generator::Generator,
-    ghx_grid::cartesian::{coordinates::CartesianCoordinates, grid::CartesianGrid},
-};
+use std::marker::PhantomData;
+use std::sync::Arc;
 
-use crate::{
-    add_named_observer, spawn_node, GenerationResetEvent, GridGeneratedEvent, NodesGeneratedEvent,
-    VoidNodes,
-};
+use bevy::app::{App, Plugin};
+use bevy::camera::visibility::Visibility;
+use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::hierarchy::Children;
+use bevy::ecs::lifecycle::Add;
+use bevy::ecs::observer::On;
+use bevy::ecs::query::{With, Without};
+use bevy::ecs::system::{Commands, Query};
+use bevy::math::Vec3;
+use ghx_proc_gen::generator::model::{ModelIndex, ModelInstance};
+use ghx_proc_gen::generator::Generator;
+use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_proc_gen::ghx_grid::grid::GridIndex;
+use ghx_proc_gen::ghx_grid::layout::{GridLayout, HexTop};
+use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
-use super::{assets::ModelsAssets, BundleInserter, GridNode};
+use crate::assets::{BundleInserter, ModelsAssets};
+use crate::events::{CellsGeneratedEvent, GenerationResetEvent, GridGeneratedEvent};
+use crate::grid_cell::{GridCell, VoidCells};
+use crate::named_observer::add_named_observer;
 
-/// Plugins that automatically spawn entites & assets for generated nodes
-#[derive(Default)]
-pub struct ProcGenSpawnerPlugin<C: CartesianCoordinates, A: BundleInserter> {
+/// Spawns the assets of each generated cell as children of the generator, and removes them when the
+/// generator starts again.
+///
+/// The entity of the generator needs a [`CellsSpawner`]. Add one plugin for each coordinate system
+/// and type of asset that you use.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct ProcGenSpawnerPlugin<C: CoordinateSystem, A: BundleInserter> {
     typestate: PhantomData<(C, A)>,
 }
 
-impl<C: CartesianCoordinates, A: BundleInserter> Plugin for ProcGenSpawnerPlugin<C, A> {
+impl<C: CoordinateSystem, A: BundleInserter> Plugin for ProcGenSpawnerPlugin<C, A> {
     fn build(&self, app: &mut App) {
         add_named_observer!(default_grid_spawner::<C, A>, app);
-        add_named_observer!(default_node_despawner::<C>, app);
-        add_named_observer!(default_node_spawner::<C, A>, app);
-        add_named_observer!(insert_void_nodes_to_new_generations::<C, A>, app);
+        add_named_observer!(default_cell_despawner::<C>, app);
+        add_named_observer!(default_cell_spawner::<C, A>, app);
+        add_named_observer!(insert_void_cells_to_new_generations::<C, A>, app);
     }
 }
 
-impl<C: CartesianCoordinates, A: BundleInserter> ProcGenSpawnerPlugin<C, A> {
-    /// Simple constructor
+impl<C: CoordinateSystem, A: BundleInserter> ProcGenSpawnerPlugin<C, A> {
+    /// Creates the plugin.
+    #[must_use]
     pub fn new() -> Self {
-        Self {
-            typestate: PhantomData,
-        }
+        Self::default()
     }
 }
 
-/// Stores information needed to spawn node assets from a [`ghx_proc_gen::generator::Generator`]
+/// The assets of a generator, and where to spawn them.
 #[derive(Component, Clone, Debug)]
 #[require(Visibility)]
-pub struct NodesSpawner<A: BundleInserter> {
-    /// Link a `Model` to his spawnable assets via its [`ghx_proc_gen::generator::model::ModelIndex`] (can be shared by multiple [`NodesSpawner`])
+#[non_exhaustive]
+pub struct CellsSpawner<A: BundleInserter> {
+    /// The assets of each model. Several generators can share them.
     pub assets: Arc<ModelsAssets<A>>,
-    /// Size of a node in world units
-    pub node_size: Vec3,
-    /// Scale of the assets when spawned
+    /// The size of a cell on each axis. On a hex grid, it is the size of the box around a cell:
+    /// see [`GridLayout::cell_size`].
+    pub cell_size: Vec3,
+    /// The scale of the spawned assets.
     pub spawn_scale: Vec3,
-    /// Whether to offset the z coordinate of spawned nodes from the y coordinate (used for 2d ordering of sprites)
+    /// Whether an asset has a larger Z if its cell is lower on the screen. In 2D, sprites are then
+    /// drawn over those that are higher.
     pub z_offset_from_y: bool,
+    /// What is at the top of a cell of a hex grid. With a flat top, the grid is turned, but not the
+    /// assets.
+    pub hex_top: HexTop,
 }
 
-impl<A: BundleInserter> NodesSpawner<A> {
-    /// Constructor, `z_offset_from_y` defaults to `false`
-    pub fn new(
-        models_assets: ModelsAssets<A>,
-        node_size: Vec3,
-        spawn_scale: Vec3,
-    ) -> NodesSpawner<A> {
+impl<A: BundleInserter> CellsSpawner<A> {
+    /// Creates a spawner without `z_offset_from_y`. Hexes have a pointy top.
+    #[must_use]
+    pub fn new(models_assets: ModelsAssets<A>, cell_size: Vec3, spawn_scale: Vec3) -> Self {
         Self {
             assets: Arc::new(models_assets),
-            node_size,
+            cell_size,
             spawn_scale,
             z_offset_from_y: false,
+            hex_top: HexTop::default(),
         }
     }
 
-    /// Sets the `z_offset_from_y` value
-    pub fn with_z_offset_from_y(mut self, z_offset_from_y: bool) -> Self {
-        self.z_offset_from_y = z_offset_from_y;
-        self
+    /// Changes [`z_offset_from_y`](Self::z_offset_from_y).
+    #[must_use]
+    pub fn with_z_offset_from_y(self, z_offset_from_y: bool) -> Self {
+        Self {
+            z_offset_from_y,
+            ..self
+        }
+    }
+
+    /// Changes [`hex_top`](Self::hex_top).
+    #[must_use]
+    pub fn with_hex_top(self, hex_top: HexTop) -> Self {
+        Self { hex_top, ..self }
+    }
+
+    /// Returns the layout that converts between cells and points, relative to the generator.
+    #[must_use]
+    pub fn layout(&self) -> GridLayout {
+        GridLayout::new(self.cell_size.to_array()).with_hex_top(self.hex_top)
     }
 }
 
-/// Simple observer system that calculates and add a [`VoidNodes`] component for generator entites which don't have one yet.
-pub fn insert_void_nodes_to_new_generations<C: CartesianCoordinates, A: BundleInserter>(
-    new_generator: On<Add<Generator<C, CartesianGrid<C>>>>,
-    mut commands: Commands,
-    mut new_generations: Query<
-        (
-            Entity,
-            &mut Generator<C, CartesianGrid<C>>,
-            &NodesSpawner<A>,
-        ),
-        Without<VoidNodes>,
-    >,
+/// Spawns the assets of a cell as children of the entity `generator`.
+///
+/// [`ProcGenSpawnerPlugin`] calls this function. Call it yourself if you do not use this plugin.
+pub fn spawn_cell<C: CoordinateSystem, A: BundleInserter>(
+    commands: &mut Commands,
+    generator: Entity,
+    grid: &RegularGrid<C>,
+    cell_spawner: &CellsSpawner<A>,
+    instance: &ModelInstance,
+    cell_index: GridIndex,
 ) {
-    let Ok((gen_entity, generation, nodes_spawner)) =
-        new_generations.get_mut(new_generator.event().entity)
-    else {
+    let assets = cell_spawner.assets.get(&instance.model_index);
+    let (Some(assets), Some(cell)) = (assets, grid.pos_from_index(cell_index)) else {
         return;
     };
 
-    let mut void_nodes = HashSet::new();
-    for model_index in 0..generation.rules().original_models_count() {
-        if !nodes_spawner.assets.contains_key(&model_index) {
-            void_nodes.insert(model_index);
-        }
+    let layout = cell_spawner.layout();
+    let centre = Vec3::from(layout.cell_centre(grid, cell));
+    let z_offset = if cell_spawner.z_offset_from_y {
+        let [_, grid_height, _] = layout.grid_size(grid);
+        let bottom = centre.y - cell_spawner.cell_size.y / 2.0;
+        cell_spawner.cell_size.z * (1.0 - bottom / grid_height)
+    } else {
+        0.0
+    };
+    for asset in assets {
+        let delta = grid.coord_system().offset_at(cell, asset.grid_offset);
+        let mut translation = centre + Vec3::from(layout.offset::<C>(cell, delta));
+        translation += asset.world_offset;
+        translation.z += z_offset;
+
+        let mut entity = commands.spawn(GridCell(cell_index));
+        asset.assets_bundle.insert_bundle(
+            &mut entity,
+            translation,
+            cell_spawner.spawn_scale,
+            instance.rotation,
+        );
+        (asset.spawn_commands)(&mut entity);
+        let entity = entity.id();
+        commands.entity(generator).add_child(entity);
     }
-    commands.entity(gen_entity).insert(VoidNodes(void_nodes));
 }
 
-/// Spawns every nodes of a fully generated generator entity as children
-pub fn default_grid_spawner<C: CartesianCoordinates, A: BundleInserter>(
+/// Adds a [`VoidCells`] to each new generator that has none.
+pub fn insert_void_cells_to_new_generations<C: CoordinateSystem, A: BundleInserter>(
+    new_generator: On<Add<Generator<C, RegularGrid<C>>>>,
+    mut commands: Commands,
+    new_generations: Query<(&Generator<C, RegularGrid<C>>, &CellsSpawner<A>), Without<VoidCells>>,
+) {
+    let entity = new_generator.event().entity;
+    let Ok((generator, cells_spawner)) = new_generations.get(entity) else {
+        return;
+    };
+    let models = (0..generator.rules().original_models_count()).map(ModelIndex::new);
+    let assets = &cells_spawner.assets;
+    let void_models = models.filter(|model| assets.get(model).is_none_or(Vec::is_empty));
+    commands
+        .entity(entity)
+        .insert(VoidCells(void_models.collect()));
+}
+
+/// Spawns every cell of a grid that was generated at once.
+pub fn default_grid_spawner<C: CoordinateSystem, A: BundleInserter>(
     grid_generated: On<GridGeneratedEvent<C>>,
     mut commands: Commands,
-    generators: Query<(&NodesSpawner<A>, &Generator<C, CartesianGrid<C>>)>,
+    generators: Query<(&CellsSpawner<A>, &Generator<C, RegularGrid<C>>)>,
 ) {
-    let gen_entity = grid_generated.event().entity;
-    if let Ok((asset_spawner, generator)) = generators.get(gen_entity) {
-        for (node_index, model_instance) in grid_generated.event().grid_data.iter().enumerate() {
-            spawn_node(
-                &mut commands,
-                gen_entity,
-                generator.grid(),
-                asset_spawner,
-                model_instance,
-                node_index,
-            );
-        }
+    let GridGeneratedEvent { entity, grid_data } = grid_generated.event();
+    let Ok((cell_spawner, generator)) = generators.get(*entity) else {
+        return;
+    };
+    for (cell_index, instance) in grid_data.iter().enumerate() {
+        spawn_cell(
+            &mut commands,
+            *entity,
+            generator.grid(),
+            cell_spawner,
+            instance,
+            cell_index,
+        );
     }
 }
 
-/// Despawns every children nodes of a generator entity
-pub fn default_node_despawner<C: CartesianCoordinates>(
-    gen_reset: On<GenerationResetEvent>,
+/// Removes the cells of a generator that starts again.
+pub fn default_cell_despawner<C: CoordinateSystem>(
+    reset: On<GenerationResetEvent>,
     mut commands: Commands,
-    generators: Query<&Children>,
-    existing_nodes: Query<Entity, With<GridNode>>,
+    generators: Query<&Children, With<Generator<C, RegularGrid<C>>>>,
+    existing_cells: Query<Entity, With<GridCell>>,
 ) {
-    if let Ok(children) = generators.get(gen_reset.event().0) {
-        for &child in children.iter() {
-            if let Ok(node) = existing_nodes.get(child) {
-                commands.entity(node).despawn();
-            }
-        }
+    let Ok(children) = generators.get(reset.event().0) else {
+        return;
+    };
+    let cells = existing_cells.iter_many(children).flatten();
+    for cell in cells {
+        commands.entity(cell).despawn();
     }
 }
 
-/// Spawns a collection of nodes of a generator entity as children
-pub fn default_node_spawner<C: CartesianCoordinates, A: BundleInserter>(
-    node_generated: On<NodesGeneratedEvent>,
+/// Spawns the cells that just got their model.
+pub fn default_cell_spawner<C: CoordinateSystem, A: BundleInserter>(
+    cells_generated: On<CellsGeneratedEvent>,
     mut commands: Commands,
-    generators: Query<(&NodesSpawner<A>, &Generator<C, CartesianGrid<C>>)>,
+    generators: Query<(&CellsSpawner<A>, &Generator<C, RegularGrid<C>>)>,
 ) {
-    let gen_entity = node_generated.event().entity;
-    if let Ok((node_spawner, generator)) = generators.get(gen_entity) {
-        for node in node_generated.event().nodes.iter() {
-            spawn_node(
-                &mut commands,
-                gen_entity,
-                generator.grid(),
-                node_spawner,
-                &node.model_instance,
-                node.node_index,
-            );
-        }
+    let CellsGeneratedEvent { entity, cells } = cells_generated.event();
+    let Ok((cell_spawner, generator)) = generators.get(*entity) else {
+        return;
+    };
+    for cell in cells {
+        spawn_cell(
+            &mut commands,
+            *entity,
+            generator.grid(),
+            cell_spawner,
+            &cell.model_instance,
+            cell.cell_index,
+        );
     }
 }

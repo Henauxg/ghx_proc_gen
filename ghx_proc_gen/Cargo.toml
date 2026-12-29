@@ -1,12 +1,13 @@
 [package]
 name = "ghx_proc_gen"
-version = "0.10.0"
-description = "2D & 3D procedural generation with WFC/Model synthesis"
+version = "0.11.0"
+description = "2D & 3D procedural generation on square and hex grids, with WFC/Model synthesis"
 repository = "https://github.com/Henauxg/ghx_proc_gen"
 documentation = "https://docs.rs/ghx_proc_gen"
 edition = "2021"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
-keywords = ["gamedev", "procedural-gen", "wfc", "model-synthesis", "algorithm"]
+keywords = ["gamedev", "procedural-gen", "wfc", "model-synthesis", "hex"]
 categories = ["game-development", "algorithms"]
 readme = "../README.md"
 
@@ -16,7 +17,7 @@ default = ["models-names"]
 models-names = []
 
 # Enables some debug traces (via tracing)
-debug-traces = ["models-names"]
+debug-traces = ["dep:tracing", "models-names"]
 
 # Enables some Bevy trait derives
 bevy = ["dep:bevy", "ghx_grid/bevy"]
@@ -25,7 +26,7 @@ reflect = ["bevy", "ghx_grid/reflect"]
 
 [dependencies]
 # Owned dependencies
-ghx_grid = { version = "0.10.0", features = [] }
+ghx_grid = { version = "0.11.0", features = [] }
 
 # External dependencies
 bitvec = "1.0.1"
@@ -33,8 +34,12 @@ crossbeam-channel = "0.5.8"
 ndarray = "0.15.6"
 rand = "0.8.5"
 thiserror = "1.0.50"
-tracing = "0.1.40"
 
 # Optional dependencies
+# Only enabled when the "debug-traces" feature is enabled
+tracing = { version = "0.1.40", optional = true }
 # Only enabled when the "bevy" feature is enabled
 bevy = { version = "0.20", optional = true, default-features = false }
+
+[lints.rust]
+missing_docs = "deny"

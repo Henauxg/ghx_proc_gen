@@ -1,0 +1,112 @@
+# MinimumRemainingValue, seed: 72
+step: 43:3r2 42:0r0
+step: 39:3r1 35:3r0 38:0r0 23:0r0
+step: 27:0r0
+step: 34:4r2
+step: 19:0r0
+step: 31:0r0
+step: 47:4r3
+step: 46:0r0
+step: 3:3r3
+step: 7:4r1
+step: 6:0r0
+step: 2:0r0
+step: 10:1r0 11:0r0
+step: 9:0r0
+step: 15:1r2
+step: 14:4r1 13:0r0
+step: 5:0r0
+step: 1:4r2
+step: 17:0r0
+step: 21:0r0
+step: 25:0r0
+step: 29:0r0
+step: 26:0r0
+step: 22:0r0
+step: 18:4r0
+step: 30:0r0
+step: 33:0r0
+step: 37:1r3
+step: 36:3r1 32:3r0 20:0r0
+step: 16:0r0
+step: 40:4r2
+step: 24:1r2
+step: 44:1r2
+step: 45:4r3
+step: 41:2r3
+step: 28:4r3
+step: 8:4r0
+step: 12:1r2
+step: 4:3r2
+step: 0:3r1
+# MinimumEntropy, seed: 31
+step: 42:3r2 41:0r0
+step: 38:3r1 34:3r0 37:0r0 22:0r0
+step: 26:0r0
+step: 39:0r0 43:0r0
+step: 18:4r1
+step: 35:0r0
+step: 33:4r1
+step: 32:4r0
+step: 17:4r2
+step: 16:0r0
+step: 21:0r0
+step: 20:0r0
+step: 25:1r2 24:0r0
+step: 30:1r3
+step: 29:4r1 28:0r0
+step: 46:4r1 45:0r0
+step: 14:4r0
+step: 9:0r0
+step: 31:0r0
+step: 36:0r0
+step: 27:4r1
+step: 47:1r1
+step: 13:0r0
+step: 40:1r2
+step: 5:4r2
+step: 0:3r1
+step: 1:2r0
+step: 2:4r2
+step: 6:0r0
+step: 10:1r2
+step: 11:0r0
+step: 7:4r3
+step: 15:1r1
+step: 4:3r2
+step: 8:4r2
+step: 12:1r3
+step: 19:4r1
+step: 23:1r1
+step: 44:2r1
+step: 3:1r0
+# Random, seed: 188
+step: 28:3r1 24:3r0 12:0r0 8:0r0 25:0r0
+step: 23:4r3
+step: 41:2r0 40:0r0 44:0r0
+step: 20:3r3 21:0r0 36:0r0
+step: 3:0r0
+step: 30:2r1 29:0r0
+step: 38:0r0 42:0r0
+step: 6:1r1
+step: 7:0r0
+step: 43:3r2 39:2r3 27:0r0 31:0r0 22:0r0
+step: 11:1r3 14:0r0
+step: 16:2r0 4:0r0
+step: 5:4r1
+step: 26:1r1
+step: 18:4r0
+step: 0:0r0
+step: 15:2r3
+step: 2:4r3
+step: 17:0r0
+step: 19:2r1
+step: 9:1r1 10:4r0
+step: 33:2r0 37:2r0
+step: 1:3r1
+step: 47:4r1 46:0r0
+step: 35:2r3
+step: 45:4r2
+step: 34:0r0
+step: 32:0r0
+step: 13:4r3

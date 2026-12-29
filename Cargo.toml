@@ -16,3 +16,7 @@ opt-level = 1
 # Enable high optimizations for dependencies (incl. Bevy), but not for our code:
 [profile.dev.package."*"]
 opt-level = 3
+
+# The tests do not need optimized dependencies, and build faster without them
+[profile.test.package."*"]
+opt-level = 0

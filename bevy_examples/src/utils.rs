@@ -1,14 +1,11 @@
-use bevy::{
-    asset::{Asset, AssetServer, Handle},
-    ecs::system::Res,
-    math::Vec3,
-    prelude::EntityCommands,
-};
+use bevy::asset::{Asset, AssetServer, Handle};
+use bevy::ecs::system::Res;
+use bevy::math::Vec3;
+use bevy::prelude::EntityCommands;
 
-use bevy_ghx_proc_gen::{
-    assets::{BundleInserter, ModelAsset, ModelsAssets},
-    proc_gen::ghx_grid::cartesian::coordinates::GridDelta,
-};
+use bevy_ghx_proc_gen::assets::{BundleInserter, ModelAsset, ModelsAssets};
+use bevy_ghx_proc_gen::proc_gen::generator::model::ModelIndex;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridDelta;
 
 /// Used to define an asset (not yet loaded) for a model: via an asset path, and an optionnal grid offset when spawned in Bevy
 #[derive(Clone)]
@@ -68,7 +65,7 @@ where
     for (model_index, assets) in assets_definitions.iter().enumerate() {
         for asset_def in assets {
             models_assets.add(
-                model_index,
+                ModelIndex::new(model_index),
                 ModelAsset {
                     assets_bundle: asset_server.load::<A>(format!(
                         "{assets_directory}/{}.{extension}",

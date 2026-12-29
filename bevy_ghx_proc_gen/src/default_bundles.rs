@@ -1,113 +1,109 @@
-use bevy::{
-    asset::Handle,
-    ecs::system::EntityCommands,
-    image::Image,
-    math::{Quat, Vec3},
-    mesh::Mesh,
-    pbr::{Material, MeshMaterial3d, StandardMaterial},
-    prelude::Mesh3d,
-    sprite::Sprite,
-    transform::components::Transform,
-    utils::default,
-    world_serialization::{WorldAsset, WorldAssetRoot},
-};
-use ghx_proc_gen::generator::model::ModelRotation;
+//! Implementations of [`BundleInserter`] for common assets.
+//!
+//! Images turn around the Z axis, and the others around the Y axis. If your models turn, the rules
+//! must use the same axis. By default, it is Z in 2D and Y in 3D.
 
-use super::assets::BundleInserter;
+use bevy::asset::Handle;
+use bevy::ecs::system::EntityCommands;
+use bevy::image::Image;
+use bevy::math::{Quat, Vec3};
+use bevy::mesh::{Mesh, Mesh3d};
+use bevy::pbr::{Material, MeshMaterial3d, StandardMaterial};
+use bevy::sprite::Sprite;
+use bevy::transform::components::Transform;
+use bevy::world_serialization::{WorldAsset, WorldAssetRoot};
+use ghx_proc_gen::ghx_grid::rotation::GridRotation;
 
-/// **WARNING**: Assumes a specific `Rotation Axis` for the `Models`: Z+
+use crate::assets::BundleInserter;
+
+/// Spawns a sprite, which turns around the Z axis.
 impl BundleInserter for Handle<Image> {
     fn insert_bundle(
         &self,
         commands: &mut EntityCommands,
         translation: Vec3,
         scale: Vec3,
-        rotation: ModelRotation,
+        rotation: GridRotation,
     ) {
         commands.insert((
             Transform::from_translation(translation)
                 .with_scale(scale)
                 .with_rotation(Quat::from_rotation_z(rotation.rad())),
-            Sprite {
-                image: self.clone(),
-                ..default()
-            },
+            Sprite::from_image(self.clone()),
         ));
     }
 }
 
-/// **WARNING**: Assumes a specific `Rotation Axis` for the `Models`: Y+
+/// Spawns a scene, which turns around the Y axis.
 impl BundleInserter for Handle<WorldAsset> {
     fn insert_bundle(
         &self,
         commands: &mut EntityCommands,
         translation: Vec3,
         scale: Vec3,
-        rotation: ModelRotation,
+        rotation: GridRotation,
     ) {
         commands.insert((
-            Transform::from_translation(translation)
-                .with_scale(scale)
-                .with_rotation(Quat::from_rotation_y(rotation.rad())),
+            turned_around_y(translation, scale, rotation),
             WorldAssetRoot(self.clone()),
         ));
     }
 }
 
-/// Custom type to store [`Handle`] to a [`Mesh`] asset and its [`Material`]
+/// A mesh with any material.
 #[derive(Default, Clone, Debug)]
 pub struct MaterialMesh<M: Material> {
-    /// Mesh handle
+    /// The mesh.
     pub mesh: Handle<Mesh>,
-    /// Material handle
+    /// The material.
     pub material: Handle<M>,
 }
 
-/// Custom type to store [`Handle`] to a [`Mesh`] asset and its [`StandardMaterial`]
-///
-/// Specialization of [`MaterialMesh`] with [`StandardMaterial`]
-#[derive(Default, Clone, Debug)]
-pub struct PbrMesh {
-    /// Mesh handle
-    pub mesh: Handle<Mesh>,
-    /// Standard material handle
-    pub material: Handle<StandardMaterial>,
-}
-
-/// **WARNING**: Assumes a specific `Rotation Axis` for the `Models`: Y+
+/// Spawns the mesh, which turns around the Y axis.
 impl<M: Material + Default> BundleInserter for MaterialMesh<M> {
     fn insert_bundle(
         &self,
         commands: &mut EntityCommands,
         translation: Vec3,
         scale: Vec3,
-        rotation: ModelRotation,
+        rotation: GridRotation,
     ) {
         commands.insert((
-            Transform::from_translation(translation)
-                .with_scale(scale)
-                .with_rotation(Quat::from_rotation_y(rotation.rad())),
+            turned_around_y(translation, scale, rotation),
             Mesh3d(self.mesh.clone()),
             MeshMaterial3d(self.material.clone()),
         ));
     }
 }
 
-/// **WARNING**: Assumes a specific `Rotation Axis` for the `Models`: Y+
+/// A mesh with a [`StandardMaterial`].
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct PbrMesh {
+    /// The mesh.
+    pub mesh: Handle<Mesh>,
+    /// The material.
+    pub material: Handle<StandardMaterial>,
+}
+
+/// Spawns the mesh, which turns around the Y axis.
 impl BundleInserter for PbrMesh {
     fn insert_bundle(
         &self,
         commands: &mut EntityCommands,
         translation: Vec3,
         scale: Vec3,
-        rotation: ModelRotation,
+        rotation: GridRotation,
     ) {
         commands.insert((
-            Transform::from_translation(translation)
-                .with_scale(scale)
-                .with_rotation(Quat::from_rotation_y(rotation.rad())),
+            turned_around_y(translation, scale, rotation),
             Mesh3d(self.mesh.clone()),
             MeshMaterial3d(self.material.clone()),
         ));
     }
+}
+
+fn turned_around_y(translation: Vec3, scale: Vec3, rotation: GridRotation) -> Transform {
+    Transform::from_translation(translation)
+        .with_scale(scale)
+        .with_rotation(Quat::from_rotation_y(rotation.rad()))
 }

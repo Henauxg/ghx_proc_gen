@@ -1,14 +1,15 @@
-use bevy::{ecs::component::Component, math::Vec3};
+use bevy::ecs::component::Component;
+use bevy::math::Vec3;
 use bevy_examples::utils::ModelAssetDef;
-use bevy_ghx_proc_gen::proc_gen::{
-    generator::{
-        model::{ModelCollection, ModelInstance, ModelRotation},
-        socket::{Socket, SocketCollection, SocketsCartesian3D},
-    },
-    ghx_grid::cartesian::coordinates::{Cartesian3D, GridDelta},
+use bevy_ghx_proc_gen::proc_gen::generator::model::{ModelCollection, ModelInstance};
+use bevy_ghx_proc_gen::proc_gen::generator::socket::{
+    Socket, SocketCollection, SocketsCartesian3D,
 };
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridDelta;
 
-use crate::{BLOCK_SIZE, SEE_VOID_NODES};
+use crate::{BLOCK_SIZE, SEE_VOID_CELLS};
 
 pub(crate) fn rules_and_assets() -> (
     ModelInstance,
@@ -60,7 +61,7 @@ pub(crate) fn rules_and_assets() -> (
         })
         .with_weight(10.)
         .instance();
-    assets.push(match SEE_VOID_NODES {
+    assets.push(match SEE_VOID_CELLS {
         true => asset("void"),
         false => vec![],
     });
@@ -103,7 +104,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: rock_border_top,
         y_neg: rock_border_bottom,
     }
-    .to_template()
+    .into_template()
     .with_all_rotations()
     .with_weight(ROCKS_WEIGHT);
 
@@ -201,7 +202,7 @@ pub(crate) fn rules_and_assets() -> (
         y_pos: sand_prop_top,
         y_neg: sand_prop_bottom,
     }
-    .to_template()
+    .into_template()
     .with_all_rotations()
     .with_weight(0.25);
 
@@ -292,7 +293,7 @@ pub(crate) fn rules_and_assets() -> (
         // A bridge start model should face outwards from a rock.
         .add_constrained_rotated_connection(
             bridge_start_bottom,
-            vec![ModelRotation::Rot180, ModelRotation::Rot270],
+            vec![CartesianRotation::Rot180, CartesianRotation::Rot270],
             vec![rock_border_top, ground_rock_border_top],
         )
         // Small rocks & Cactuses
@@ -310,13 +311,8 @@ pub(crate) fn rules_and_assets() -> (
         ]);
 
     // We add a debug name to the models from their first asset name
-    for model in models.models_mut() {
-        model.with_name(
-            assets[model.index()]
-                .first()
-                .unwrap_or(&ModelAssetDef::new("void"))
-                .path(),
-        );
+    for (model, model_assets) in models.models_mut().zip(&assets) {
+        model.with_name(model_assets.first().map_or("void", ModelAssetDef::path));
     }
 
     (
@@ -338,20 +334,3 @@ pub struct ScaleRandomizer;
 
 #[derive(Component, Clone)]
 pub struct RotationRandomizer;
-
-// #[derive(Clone)]
-// pub enum CustomComponents {
-//     Rot(WindRotation),
-//     ScaleRdm(ScaleRandomizer),
-//     RotRdm(RotationRandomizer),
-// }
-
-// impl ComponentSpawner for CustomComponents {
-//     fn insert(&self, command: &mut bevy::ecs::system::EntityCommands) {
-//         match self {
-//             CustomComponents::Rot(rot) => command.insert(rot.clone()),
-//             CustomComponents::ScaleRdm(sc) => command.insert(sc.clone()),
-//             CustomComponents::RotRdm(rot) => command.insert(rot.clone()),
-//         };
-//     }
-// }

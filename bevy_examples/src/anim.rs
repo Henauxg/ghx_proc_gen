@@ -1,13 +1,9 @@
-use bevy::{
-    ecs::{
-        component::Component,
-        entity::Entity,
-        system::{Commands, Query, Res},
-    },
-    math::Vec3,
-    time::Time,
-    transform::components::Transform,
-};
+use bevy::ecs::component::Component;
+use bevy::ecs::entity::Entity;
+use bevy::ecs::system::{Commands, Query, Res};
+use bevy::math::Vec3;
+use bevy::time::Time;
+use bevy::transform::components::Transform;
 
 /// Used for the examples
 #[derive(Component, Clone)]
@@ -52,9 +48,9 @@ impl SpawningScaleAnimation {
 pub fn animate_scale(
     mut commands: Commands,
     time: Res<Time>,
-    mut spawning_nodes: Query<(Entity, &mut Transform, &mut SpawningScaleAnimation)>,
+    mut spawning_cells: Query<(Entity, &mut Transform, &mut SpawningScaleAnimation)>,
 ) {
-    for (entity, mut transform, mut animation) in spawning_nodes.iter_mut() {
+    for (entity, mut transform, mut animation) in spawning_cells.iter_mut() {
         animation.advance(time.delta_secs());
         if animation.ended() {
             commands.entity(entity).remove::<SpawningScaleAnimation>();

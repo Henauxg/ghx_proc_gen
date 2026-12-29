@@ -1,62 +1,40 @@
-#![warn(missing_docs)]
+//! 2D and 3D procedural generation with model synthesis, also known as wave function collapse.
+//!
+//! [`Rules`](generator::rules::Rules) say which models can touch each other. A
+//! [`Generator`](generator::Generator) then fills a grid with models that follow these rules.
+//!
+//! ```
+//! use ghx_proc_gen::generator::builder::GeneratorBuilder;
+//! use ghx_proc_gen::generator::model::ModelCollection;
+//! use ghx_proc_gen::generator::rules::RulesBuilder;
+//! use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
+//! use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
+//!
+//! // White touches black, and nothing else.
+//! let mut sockets = SocketCollection::new();
+//! let (white, black) = (sockets.create(), sockets.create());
+//! sockets.add_connection(white, [black]);
+//!
+//! let mut models = ModelCollection::new();
+//! models.create(SocketsCartesian2D::Mono(white));
+//! models.create(SocketsCartesian2D::Mono(black));
+//!
+//! let rules = RulesBuilder::new_cartesian_2d(models, sockets).build()?;
+//! let grid = RegularGrid::new_cartesian_2d(8, 8);
+//! let mut generator = GeneratorBuilder::new().with_rules(rules).with_grid(grid).build()?;
+//! let (_, chessboard) = generator.generate_grid()?;
+//! assert_ne!(chessboard[0].model_index, chessboard[1].model_index);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
-//! A library for 2D & 3D procedural generation with Model synthesis/Wave function Collapse.
-//! Also provide grid utilities to manipulate 2d & 3d grid data.
-
-use generator::model::{ModelIndex, ModelRotation, ModelVariantIndex};
-use ghx_grid::grid::GridIndex;
-
-pub use ghx_grid;
-
-/// Model synthesis/Wave function Collapse generator
 pub mod generator;
 
-/// Our grid elements are called Nodes
-pub type NodeIndex = GridIndex;
+mod error;
 
-/// Error returned by a [`generator::Generator`] when a generation fails
-#[derive(thiserror::Error, Debug, Clone, Copy)]
-#[error("Failed to generate, contradiction at node with index {}", node_index)]
-pub struct GeneratorError {
-    /// Node index at which the contradiction occurred
-    pub node_index: NodeIndex,
-}
+pub use error::{CellSetError, GeneratorBuilderError, GeneratorError, RulesBuilderError};
+pub use ghx_grid;
 
-/// Error returned by a [`generator::rules::RulesBuilder`] when correct [`generator::rules::Rules`] cannot be built
-#[derive(thiserror::Error, Debug, Clone, Copy)]
-pub enum RulesBuilderError {
-    /// Rules cannot be built without models or sockets
-    #[error("Empty models or sockets collection")]
-    NoModelsOrSockets,
-}
-
-/// Error returned by a [`generator::Generator`] when a node set operation fails
-#[derive(thiserror::Error, Debug, Clone)]
-pub enum NodeSetError {
-    /// An invalid [`ModelVariantIndex`] was given
-    #[error("Invalid model variant index `{0}`, does not exist in the rules")]
-    InvalidModelIndex(ModelVariantIndex),
-    /// An invalid [`generator::rules::ModelVariantRef`] was given
-    #[error("Invalid model variant reference: model index `{0}` with rotation `{1:?}`, does not exist in the rules")]
-    InvalidModelRef(ModelIndex, ModelRotation),
-    /// An invalid node index was given
-    #[error("Invalid node index `{0}`, does not exist in the grid")]
-    InvalidNodeIndex(NodeIndex),
-    /// An operation requested to set a model on a node that does not allow it
-    #[error("Model variant `{0}` not allowed by the Rules on node {1}")]
-    IllegalModel(ModelVariantIndex, NodeIndex),
-    /// Wraps a [`GeneratorError`]
-    #[error("Generation error: {0}")]
-    GenerationError(#[from] GeneratorError),
-}
-
-/// Errors returned by a [`generator::builder::GeneratorBuilder`]
-#[derive(thiserror::Error, Debug, Clone)]
-pub enum GeneratorBuilderError {
-    /// Error returned by a [`generator::builder::GeneratorBuilder`] when a node set operation fails
-    #[error("Initial node set error: {0}")]
-    InitialNodeSetError(#[from] NodeSetError),
-    /// Error returned by a [`generator::builder::GeneratorBuilder`] when a given grid does not match the size of the builder's grid.
-    #[error("Given grid size {0:?} does not match the expected size {1:?}")]
-    InvalidGridSize(usize, usize),
-}
+/// Runs the examples of the README as tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../README.md")]
+struct Readme;
