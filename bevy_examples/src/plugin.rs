@@ -34,11 +34,13 @@ use bevy_ghx_proc_gen::debug_plugin::{DebugPluginConfig, ProcGenDebugPlugins};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
 use bevy_ghx_proc_gen::{insert_bundle_from_resource_to_spawned_cells, CellBundleToClone};
 
-use crate::anim::{animate_scale, ease_in_cubic, SpawningScaleAnimation};
+use crate::anim::{
+    animate_spawn, ease_in_cubic, SpawnAnimation, SpawnAnimationDuration, SpawnStyle,
+};
 
 pub struct ProcGenExamplesPlugin<C: CoordinateSystem, A: BundleInserter> {
     generation_view_mode: GenerationViewMode,
-    assets_scale: Vec3,
+    spawn_animation: SpawnAnimation,
     typestate: PhantomData<(C, A)>,
 }
 
@@ -46,8 +48,21 @@ impl<C: CoordinateSystem, A: BundleInserter> ProcGenExamplesPlugin<C, A> {
     pub fn new(generation_view_mode: GenerationViewMode, assets_scale: Vec3) -> Self {
         Self {
             generation_view_mode,
-            assets_scale,
+            spawn_animation: SpawnAnimation::new(
+                SpawnStyle::Grow,
+                DEFAULT_SPAWN_ANIMATION_DURATION,
+                assets_scale,
+                ease_in_cubic,
+            ),
             typestate: PhantomData,
+        }
+    }
+
+    /// Changes how the assets of a new cell appear. By default, they grow.
+    pub fn with_spawn_animation(self, spawn_animation: SpawnAnimation) -> Self {
+        Self {
+            spawn_animation,
+            ..self
         }
     }
 }
@@ -69,11 +84,8 @@ impl<C: CoordinateSystem, A: BundleInserter> Plugin for ProcGenExamplesPlugin<C,
                 ..default()
             },
         ));
-        app.insert_resource(CellBundleToClone(SpawningScaleAnimation::new(
-            DEFAULT_SPAWN_ANIMATION_DURATION,
-            self.assets_scale,
-            ease_in_cubic,
-        )));
+        app.insert_resource(SpawnAnimationDuration(self.spawn_animation.duration_sec));
+        app.insert_resource(CellBundleToClone(self.spawn_animation.clone()));
         app.add_systems(
             Startup,
             (setup_examples_ui, customize_grid_markers_gizmos_config),
@@ -81,8 +93,8 @@ impl<C: CoordinateSystem, A: BundleInserter> Plugin for ProcGenExamplesPlugin<C,
         app.add_systems(
             Update,
             (
-                insert_bundle_from_resource_to_spawned_cells::<SpawningScaleAnimation>,
-                animate_scale,
+                insert_bundle_from_resource_to_spawned_cells::<SpawnAnimation>,
+                animate_spawn,
                 (
                     toggle_visibility::<ExamplesUiRoot>,
                     toggle_visibility::<CursorsPanelRoot>,
@@ -125,13 +137,14 @@ pub fn customize_grid_markers_gizmos_config(mut config_store: ResMut<GizmoConfig
 }
 
 pub fn adjust_spawn_animation_when_painting(
-    editor_contex: Res<EditorContext>,
-    mut spawn_animation: ResMut<CellBundleToClone<SpawningScaleAnimation>>,
+    editor_context: Res<EditorContext>,
+    normal_duration: Res<SpawnAnimationDuration>,
+    mut spawn_animation: ResMut<CellBundleToClone<SpawnAnimation>>,
 ) {
-    if editor_contex.painting {
+    if editor_context.painting {
         spawn_animation.0.duration_sec = FAST_SPAWN_ANIMATION_DURATION;
     } else {
-        spawn_animation.0.duration_sec = DEFAULT_SPAWN_ANIMATION_DURATION;
+        spawn_animation.0.duration_sec = normal_duration.0;
     }
 }
 

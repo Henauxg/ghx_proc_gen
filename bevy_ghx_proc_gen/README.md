@@ -65,7 +65,7 @@ app.add_plugins(ProcGenSimplePlugins::<Hex3D, PbrMesh>::default());
 
 The cell size of a `CellsSpawner` is the size of the box around a cell. For regular hexes, `GridLayout::regular` calculates it from the width of a cell. Hexes have a pointy top by default. For a flat top, use `CellsSpawner::with_hex_top`, and set `hex_top` in the `DebugGridView` too if you have one.
 
-See the example [`bevy-hex-roads`](../bevy_examples/hex-roads/hex-roads.rs).
+See the example [`hex-island`](../bevy_examples/hex-island/hex-island.rs).
 
 # Bevy plugins
 

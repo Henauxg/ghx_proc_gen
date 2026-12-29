@@ -6,7 +6,7 @@ use bevy::light::DirectionalLightShadowMap;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 
-use bevy_examples::anim::SpawningScaleAnimation;
+use bevy_examples::anim::SpawnAnimation;
 use bevy_examples::plugin::ProcGenExamplesPlugin;
 use bevy_examples::utils::load_assets;
 use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::view::DebugGridView;
@@ -59,8 +59,8 @@ fn setup_scene(mut commands: Commands) {
         Transform::from_translation(camera_position).looking_at(look_target, Vec3::Y),
         Camera3d::default(),
         FreeCamera {
-            walk_speed: 30.0,
-            run_speed: 50.0,
+            walk_speed: 45.0,
+            run_speed: 75.0,
             scroll_factor: 0.0,
             ..default()
         },
@@ -225,11 +225,11 @@ pub fn apply_wind(
 
 pub fn randomize_spawn_scale(
     mut commands: Commands,
-    mut altered_transforms: Query<(Entity, &mut SpawningScaleAnimation), With<ScaleRandomizer>>,
+    mut altered_transforms: Query<(Entity, &mut SpawnAnimation), With<ScaleRandomizer>>,
 ) {
     let mut rng = rand::thread_rng();
-    for (entity, mut spawning_scale_animation) in altered_transforms.iter_mut() {
-        spawning_scale_animation.final_scale *= rng.gen_range(0.7..1.3);
+    for (entity, mut spawn_animation) in altered_transforms.iter_mut() {
+        spawn_animation.final_scale *= rng.gen_range(0.7..1.3);
         commands.entity(entity).remove::<ScaleRandomizer>();
     }
 }

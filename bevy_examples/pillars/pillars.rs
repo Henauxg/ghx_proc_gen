@@ -63,8 +63,8 @@ fn setup_scene(
         Transform::from_translation(camera_position).looking_at(Vec3::ZERO, Vec3::Y),
         Camera3d::default(),
         FreeCamera {
-            walk_speed: 40.0,
-            run_speed: 60.0,
+            walk_speed: 60.0,
+            run_speed: 90.0,
             scroll_factor: 0.0,
             ..default()
         },

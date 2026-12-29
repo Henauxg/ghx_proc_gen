@@ -192,7 +192,8 @@ models_assets.add_asset(model, asset);
 
 #### bevy-examples
 
-- Added the examples `bevy-hex-roads` and `hex-island`
+- Added the example `hex-island`
+- The cameras of `canyon` and `pillars` move faster
 
 ## Version 0.10.0 (2026-10-13)
 

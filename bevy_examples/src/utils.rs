@@ -7,7 +7,8 @@ use bevy_ghx_proc_gen::assets::{BundleInserter, ModelAsset, ModelsAssets};
 use bevy_ghx_proc_gen::proc_gen::generator::model::ModelIndex;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridDelta;
 
-/// Used to define an asset (not yet loaded) for a model: via an asset path, and an optionnal grid offset when spawned in Bevy
+/// Used to define an asset (not yet loaded) for a model: via an asset path, and an optional grid
+/// offset when spawned in Bevy
 #[derive(Clone)]
 pub struct ModelAssetDef {
     /// Path of the asset

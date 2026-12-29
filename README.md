@@ -237,13 +237,14 @@ cargo add bevy_ghx_proc_gen
 | `Unicode terrain` | Cartesian2D            | Unicode           | None   | N/A                  | N/A    |
 | `Hex roads`       | Hex2D                  | Unicode           | None   | N/A                  | N/A    |
 | `Bevy-chessboard` | Cartesian2D            | Procedural meshes | Bevy   | ProcGenSimplePlugins | 3D     |
-| `Bevy-hex-roads`  | Hex3D                  | Procedural meshes | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Hex-island`      | Hex3D                  | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Pillars`         | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 | `Tile-layers`     | Cartesian3D            | .png              | Bevy   | ProcGenDebugPlugins  | 2D     |
 | `Canyon`          | Cartesian3D            | .glb              | Bevy   | ProcGenDebugPlugins  | 3D     |
 
 The Bevy examples with the `ProcGenDebugPlugins` start paused. Press Space to run the generation.
+
+In `hex-island`, `pillars` and `canyon`, move the camera with W, A, S and D, go down and up with Q and E, and hold the left Shift to go faster. Hold the right mouse button to look around. These are the keys of a QWERTY keyboard. On another keyboard, use the keys at the same places. On a French keyboard, these are Z, Q, S and D to move, and A and E to go down and up.
 
 *The example videos for `unicode-terrain`, `pillars`, `tile-layers` & `canyon` are slowed down in order to see the generation progress*
 
@@ -296,26 +297,17 @@ Simplest Bevy example, the same as in the [bevy quickstart](bevy_ghx_proc_gen/RE
 </details>
 
 <details>
-  <summary>[Bevy] Bevy hex roads example</summary>
-
-```sh
-cargo run --example bevy-hex-roads
-```
-
-This example generates a network of roads on a 3D hex grid with one layer. It builds the meshes of its tiles from the sides that have a road.
-
-</details>
-
-<details>
   <summary>[Bevy] Hex island example</summary>
 
 ```sh
 cargo run --example hex-island
 ```
 
-This example generates an island on a 3D hex grid with one layer. Each terrain has a socket, and the connections between the sockets put a beach between the land and the sea. The initial cells put the sea on the edge of the map, a mountain in the middle, and some hills around the mountain.
+This example generates islands on a 3D hex grid with one layer. Each terrain has a socket, and the connections between the sockets put a beach between the land and the sea. The initial cells put the sea on the edge of the map and between the islands, and a mountain with some hills in the middle of each island. The places of the islands are random.
 
-<p align="center"><img alt="An island with beaches, forests and mountains, made of hex tiles" src="docs/assets/hex_island.jpg"></p>
+The tiles fall from the sky. Some models have a second asset that moves on its own, such as a boat or the sails of a mill.
+
+<p align="center"><img alt="Islands with beaches, forests and mountains, made of hex tiles" src="docs/assets/hex_island.jpg"></p>
 
 </details>
 

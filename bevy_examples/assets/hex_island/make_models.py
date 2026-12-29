@@ -481,6 +481,9 @@ def jetty(model: Model) -> None:
         for y in (-0.095, 0.095):
             post = (Ring(0.02, 0.018), Ring(deck + 0.06, 0.016))
             model.stack(Spot(x, y), post, (Paint.DARK_WOOD, Paint.DARK_WOOD))
+
+
+def jetty_boat(model: Model) -> None:
     boat(model, Spot(-0.1, -0.26), 0.62)
 
 
@@ -518,8 +521,59 @@ def boat(model: Model, at: Spot, size: float) -> None:
 
 
 def sail_boat(model: Model) -> None:
-    deep_water(model)
     boat(model, Spot(-0.02, 0), 1)
+
+
+def mill(model: Model) -> None:
+    """The height of the hub is in the example, which puts the sails there."""
+    meadow(model)
+    tower = (
+        Ring(GRASS_TOP - 0.01, 0.15),
+        Ring(GRASS_TOP + 0.05, 0.14),
+        Ring(GRASS_TOP + 0.4, 0.095),
+    )
+    walls = (Paint.ROCK, Paint.WALL, Paint.WALL)
+    model.stack(Spot(0, 0), tower, walls, Outline(sides=8, turn=math.pi / 8))
+    roof = (
+        Ring(GRASS_TOP + 0.39, 0.115),
+        Ring(GRASS_TOP + 0.41, 0.115),
+        Ring(GRASS_TOP + 0.54, 0.01),
+    )
+    paints = (Paint.ROOF, Paint.ROOF, Paint.ROOF)
+    model.stack(Spot(0, 0), roof, paints, Outline(sides=8, turn=math.pi / 8))
+    door = Vector((0.135, 0, GRASS_TOP + 0.075))
+    model.box(door, Size(0.03, 0.07, 0.13), Paint.DARK_WOOD)
+    axle = Vector((0.1, 0, GRASS_TOP + 0.35))
+    model.box(axle, Size(0.1, 0.025, 0.025), Paint.DARK_WOOD)
+    model.round_tree(Spot(-0.2, 0.24), GRASS_TOP, 0.8)
+
+
+def mill_sails(model: Model) -> None:
+    """The sails turn around the X axis."""
+    front = 0.155
+    model.box(Vector((front, 0, 0)), Size(0.03, 0.045, 0.045), Paint.DARK_WOOD)
+    model.box(Vector((front, 0, 0)), Size(0.012, 0.016, 0.5), Paint.DARK_WOOD)
+    model.box(Vector((front, 0, 0)), Size(0.012, 0.5, 0.016), Paint.DARK_WOOD)
+    along, aside = 0.155, 0.035
+    for sign in (-1, 1):
+        upright = Vector((front, sign * aside, sign * along))
+        model.box(upright, Size(0.006, 0.055, 0.17), Paint.SAIL)
+        flat = Vector((front, -sign * along, sign * aside))
+        model.box(flat, Size(0.006, 0.17, 0.055), Paint.SAIL)
+
+
+def cloud(model: Model) -> None:
+    puffs = ((Spot(0, 0), 0.42), (Spot(0.48, 0.06), 0.3), (Spot(-0.46, -0.04), 0.33))
+    for at, size in (*puffs, (Spot(0.14, -0.26), 0.26), (Spot(-0.2, 0.24), 0.28)):
+        rings = (
+            Ring(0, size * 0.75),
+            Ring(size * 0.25, size),
+            Ring(size * 0.6, size * 0.85),
+            Ring(size * 0.9, size * 0.4),
+        )
+        paints = (Paint.SNOW, Paint.SNOW, Paint.SNOW, Paint.SNOW)
+        turn = model.random.uniform(0, math.tau)
+        model.stack(at, rings, paints, Outline(sides=8, turn=turn, wobble=0.05))
 
 
 MODELS: Mapping[str, Callable[[Model], None]] = {
@@ -539,7 +593,11 @@ MODELS: Mapping[str, Callable[[Model], None]] = {
     "mountain": mountain,
     "village": village,
     "jetty": jetty,
+    "jetty_boat": jetty_boat,
     "sail_boat": sail_boat,
+    "mill": mill,
+    "mill_sails": mill_sails,
+    "cloud": cloud,
 }
 
 
