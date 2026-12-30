@@ -74,15 +74,23 @@ See the example [`hex-island`](../bevy_examples/hex-island/hex-island.rs).
 - `ProcGenSimplePlugins` generate each grid at once, and spawn the assets of its cells. See [their sources](src/simple_plugin.rs).
 
 - `ProcGenDebugPlugins` are made for demos and debugging, not for performance. They can show the generation one step at a time, where it fails, and which models still fit on a cell. See [their sources](src/debug_plugin/plugin.rs).
+  - The panel "Generation tools" runs, steps and restarts the generation, changes its settings, describes the selected cell, and chooses a model to paint on the grid. It also lists the keys.
+  - To paint, select a cell and choose a model. Then hold X, Y or Z, and click on one of the cells that appear.
   - The entity of the generator also needs a `QueuedObserver` and a `DebugGridView3dBundle`. With a `Camera2d`, use a `DebugGridView2dBundle` instead, which does not support `Hex3D`. Give the view the same cell size as the `CellsSpawner`.
-  - The generation starts paused. Press Space to run it. To start it without a key, insert the resource `GenerationControl` with the status `GenerationControlStatus::Ongoing`.
+  - The generation starts paused. Click on Run, or press Space. To start it from your code, insert the resource `GenerationControl` with the status `GenerationControlStatus::Ongoing`.
   - For grids of several coordinate systems, such as square and hex grids, add the `ProcGenDebugPlugins` and the `GridDebugPlugin` once for each coordinate system. The `ProcGenDebugPlugins` share the settings of the first one.
-  - You can change the keys with the resource `ProcGenKeyBindings`, and most other settings with other resources.
-  - The plugins need the `GridDebugPlugin` of [`bevy_ghx_grid`](https://github.com/Henauxg/ghx_grid), which draws the grid and the cursors. With the feature `picking`, they need the picking plugin of Bevy for your assets, such as `MeshPickingPlugin`. With the feature `egui-edit`, they need the `EguiPlugin` of `bevy_egui`. This crate exports `bevy_ghx_grid` and `bevy_egui`.
+  - You can change the keys with the resource `ProcGenKeyBindings`. Insert it before the app starts, so that the panel shows your keys. Most other settings are in other resources.
+  - The plugins need the `GridDebugPlugin` of [`bevy_ghx_grid`](https://github.com/Henauxg/ghx_grid), which draws the grid and the cursors. With the feature `picking`, they need the picking plugin of Bevy for your assets, such as `MeshPickingPlugin`. This crate exports `bevy_ghx_grid`.
+  - Add the `DefaultPlugins` before the `ProcGenDebugPlugins`, because the panel needs them.
+  - The panel uses the widgets of `bevy_feathers`, with the theme of your app if it has a `UiTheme`. If your app adds the `FeathersPlugins`, add them before the `ProcGenDebugPlugins`. If your camera reacts to the mouse, use the condition `is_pointer_over_tools_panel` to ignore the mouse over the panel.
+  - The widgets control the mouse cursor. If your app has its own cursor, insert it as the resource `DefaultCursor` of Bevy.
+  - To remove the panel, set `has_tools_panel` to `false` in the `DebugPluginConfig`.
 
 <div align="center">
   
-Demo of the editor of the `ProcGenDebugPlugins`:
+<img alt="The panel Generation tools beside a partly generated grid of islands" src="https://github.com/Henauxg/ghx_proc_gen/raw/main/docs/assets/generation_tools.jpg">
+
+Painting models, in videos of an earlier version with its former panel:
   
 https://github.com/Henauxg/ghx_proc_gen/assets/19689618/b2f15673-e6aa-4a1d-94f7-a98c903a7591
 
@@ -101,7 +109,7 @@ All of them are on by default:
 - `simple-plugin`: compiles the `ProcGenSimplePlugins`.
 - `debug-plugin`: compiles the `ProcGenDebugPlugins` and the `GridDebugPlugin`.
 - `picking`: selects cells with the mouse in the `ProcGenDebugPlugins`.
-- `egui-edit`: adds an `egui` panel to the `ProcGenDebugPlugins`, to inspect cells and paint models.
+- `tools-panel`: adds the panel "Generation tools" to the `ProcGenDebugPlugins`.
 - `log`: logs the result of each generation.
 
 *See also the [main crate](../README.md#cargo-features) cargo features*
@@ -112,6 +120,7 @@ Compatibility with Bevy versions:
 
 | ghx_proc_gen | bevy_ghx_proc_gen | bevy |
 | :----------- | :---------------- | :--- |
+| 0.13         | 0.13              | 0.20 |
 | 0.12         | 0.12              | 0.20 |
 | 0.11         | 0.11              | 0.20 |
 | 0.10         | 0.10              | 0.20 |

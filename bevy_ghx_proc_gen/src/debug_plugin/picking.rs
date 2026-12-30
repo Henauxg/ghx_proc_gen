@@ -86,7 +86,7 @@ pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
     app.add_systems(
         Update,
         (
-            // After a click on a target, the editor needs this target until the end of the frame.
+            // After a click on a target, the brush needs this target until the end of the frame.
             update_cursor_targets_cells::<C>.before(picking_remove_previous_over_cursor),
             (
                 picking_update_cursors_position::<

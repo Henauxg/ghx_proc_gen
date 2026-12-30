@@ -91,8 +91,6 @@ mod events;
 mod grid_cell;
 mod named_observer;
 
-#[cfg(feature = "egui-edit")]
-pub use bevy_egui;
 #[cfg(feature = "debug-plugin")]
 pub use bevy_ghx_grid;
 pub use ghx_proc_gen as proc_gen;

@@ -1,6 +1,6 @@
-//! The debug plugin without a window: the keyboard, the cells to point at and the editor.
+//! The debug plugin without a window: the keyboard, the cells to point at and the brush.
 #![cfg(test)]
-#![cfg(all(feature = "debug-plugin", feature = "egui-edit"))]
+#![cfg(all(feature = "debug-plugin", feature = "tools-panel"))]
 
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
@@ -37,7 +37,7 @@ use bevy_ghx_proc_gen::debug_plugin::cursor::{
     Cursor, CursorInfo, CursorKeyboardMovementSettings, CursorOverlay, CursorsPanelText,
     SelectCursor,
 };
-use bevy_ghx_proc_gen::debug_plugin::egui_editor::{self, EditorContext, ModelBrush};
+use bevy_ghx_proc_gen::debug_plugin::editor::{self, EditorContext, ModelBrush};
 use bevy_ghx_proc_gen::debug_plugin::generation::{
     ActiveGeneration, GenerationControl, GenerationControlStatus, GenerationViewMode,
 };
@@ -73,6 +73,7 @@ fn debug_plugin<C: CoordinateSystem>(
         config: DebugPluginConfig {
             generation_view_mode,
             cursor_ui_mode: CursorUiMode::None,
+            has_tools_panel: false,
         },
         ..Default::default()
     }
@@ -466,6 +467,7 @@ fn the_overlays_follow_their_cursors_in_the_same_frame() {
         config: DebugPluginConfig {
             generation_view_mode: GenerationViewMode::Final,
             cursor_ui_mode: CursorUiMode::Overlay,
+            has_tools_panel: false,
         },
         ..Default::default()
     });
@@ -525,6 +527,7 @@ fn the_panel_shows_the_selected_cell_and_the_cell_under_the_mouse() {
         config: DebugPluginConfig {
             generation_view_mode: GenerationViewMode::Final,
             cursor_ui_mode: CursorUiMode::Panel,
+            has_tools_panel: false,
         },
         ..Default::default()
     });
@@ -777,7 +780,7 @@ fn the_2d_targets_stay_in_the_layer_of_the_selection() {
     }
 }
 
-/// Sends the messages of the mouse in one frame, and runs the editor.
+/// Sends the messages of the mouse in one frame, and runs the systems of the brush.
 fn paint_frame(app: &mut App, clicked: Option<Entity>, over: Option<Entity>) -> bool {
     let world = app.world_mut();
     if let Some(cell) = clicked {
@@ -803,10 +806,10 @@ fn the_editor_only_paints_on_an_unfinished_grid() {
     app.add_systems(
         PostUpdate,
         (
-            egui_editor::update_painting_state::<Hex3D>,
-            egui_editor::update_painting_state::<Cartesian2D>,
-            egui_editor::paint::<Hex3D>,
-            egui_editor::paint::<Cartesian2D>,
+            editor::update_painting_state::<Hex3D>,
+            editor::update_painting_state::<Cartesian2D>,
+            editor::paint::<Hex3D>,
+            editor::paint::<Cartesian2D>,
         )
             .chain(),
     );
@@ -884,6 +887,88 @@ fn the_editor_only_paints_on_an_unfinished_grid() {
     assert!(paint_frame(&mut app, None, None), "the finger is down");
     touch(&mut app, TouchPhase::Ended);
     assert!(!paint_frame(&mut app, None, None), "the finger is up");
+}
+
+#[test]
+fn a_grid_completed_by_painting_starts_again_at_the_next_run() {
+    let mut app = new_app::<Hex3D>(GenerationViewMode::StepByStepManual);
+    let entity = add_hex_3d(&mut app, &RegularGrid::new_hex_3d(2, 1, 1));
+    frame(&mut app, &[], &[KeyCode::Tab]);
+    frame(&mut app, &[KeyCode::KeyX], &[]);
+    // The user can also paint while the generation runs.
+    let mut control = app.world_mut().resource_mut::<GenerationControl>();
+    control.status = GenerationControlStatus::Ongoing;
+    let generator = app.world().get::<Generator<Hex3D>>(entity).unwrap();
+    let model = &generator.model_variations_on(CellIndex::new(0))[0];
+    let brush = ModelBrush {
+        info: model.info.clone(),
+        instance: ModelInstance {
+            model_index: model.index,
+            rotation: model.rotations[0],
+        },
+    };
+    app.world_mut().resource_mut::<EditorContext>().model_brush = Some(brush);
+    for (index, is_complete) in [(1, false), (0, true)] {
+        let cell = target_on(&mut app, index);
+        paint_frame(&mut app, Some(cell), None);
+        let control = app.world().resource::<GenerationControl>();
+        assert_eq!(control.need_reinit.contains(&entity), is_complete);
+        // Without the pause, the next step would clear the grid.
+        let is_paused = control.status == GenerationControlStatus::Paused;
+        assert_eq!(is_paused, is_complete);
+        // The click selected another cell, so the targets change.
+        paint_frame(&mut app, None, None);
+    }
+}
+
+#[test]
+fn a_painted_cell_can_make_the_generation_fail() {
+    // Each cell of a loop of 3 cells has to differ from its neighbours, with only two models.
+    let mut sockets = SocketCollection::new();
+    let (black, white, any) = (sockets.create(), sockets.create(), sockets.create());
+    sockets.add_connections([(black, [white]), (any, [any])]);
+    let mut models = ModelCollection::new();
+    for side in [black, white] {
+        models.create(SocketsCartesian2D::Simple {
+            x_pos: side,
+            x_neg: side,
+            y_pos: any,
+            y_neg: any,
+        });
+    }
+    let grid = RegularGrid::new_cartesian_2d(3, 1).looping_x();
+    let rules = RulesBuilder::new_cartesian_2d(models, sockets);
+    let mut builder = GeneratorBuilder::new()
+        .with_rules(rules.build().unwrap())
+        .with_grid(grid.clone());
+    let observer = builder.add_queued_observer();
+    let generator = builder.build().unwrap();
+    let model = &generator.model_variations_on(CellIndex::new(0))[0];
+    let brush = ModelBrush {
+        info: model.info.clone(),
+        instance: ModelInstance {
+            model_index: model.index,
+            rotation: model.rotations[0],
+        },
+    };
+    let mut app = new_app::<Cartesian2D>(GenerationViewMode::Final);
+    let view = DebugGridView2dBundle::default();
+    let entity = app
+        .world_mut()
+        .spawn((grid, generator, observer, view))
+        .id();
+    frame(&mut app, &[], &[KeyCode::Tab]);
+    frame(&mut app, &[KeyCode::KeyX], &[]);
+    app.world_mut().resource_mut::<EditorContext>().model_brush = Some(brush);
+    let cell = target_on(&mut app, 1);
+    paint_frame(&mut app, Some(cell), None);
+    let control = app.world().resource::<GenerationControl>();
+    assert!(control.need_reinit.contains(&entity));
+
+    // The user cannot paint on it any more.
+    paint_frame(&mut app, None, None);
+    let cell = target_on(&mut app, 0);
+    assert!(!paint_frame(&mut app, Some(cell), None));
 }
 
 /// Presses the key of a step once on a grid of 2x3 cells, and returns how many cells have no model

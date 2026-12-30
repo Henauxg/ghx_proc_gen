@@ -1,30 +1,37 @@
 use std::marker::PhantomData;
 
-use bevy::app::{App, Plugin, PluginGroup, PluginGroupBuilder};
+use bevy::app::{App, Plugin, PluginGroup, PluginGroupBuilder, Update};
 use bevy::color::Color;
 use bevy::ecs::resource::Resource;
+use bevy::ecs::system::Res;
 use bevy::input::keyboard::KeyCode;
+use bevy::input::ButtonInput;
+use bevy_ghx_grid::debug_plugin::{
+    toggle_debug_grids_visibilities, toggle_grid_markers_visibilities,
+};
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
 
 use crate::assets::BundleInserter;
 use crate::spawner_plugin::ProcGenSpawnerPlugin;
 
 use super::cursor;
-#[cfg(feature = "egui-edit")]
-use super::egui_editor;
+#[cfg(feature = "tools-panel")]
+use super::editor;
 use super::generation::{self, GenerationViewMode};
 #[cfg(feature = "picking")]
 use super::picking;
+#[cfg(feature = "tools-panel")]
+use super::tools_panel;
 
 /// Where to show the information about the cells under the cursors.
 #[derive(Default, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum CursorUiMode {
-    /// Nowhere.
+    /// Nowhere. The panel "Generation tools" still describes the selected cell.
+    #[default]
     None,
-    /// In a panel in a corner of the screen.
+    /// In a text at the bottom left of the screen.
     Panel,
     /// Next to each cursor.
-    #[default]
     Overlay,
 }
 
@@ -50,20 +57,35 @@ impl Default for GridCursorsUiSettings {
 }
 
 /// The settings of a [`ProcGenDebugRunnerPlugin`].
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugPluginConfig {
     /// When to generate the cells.
     pub generation_view_mode: GenerationViewMode,
     /// Where to show the information about the cells under the cursors.
     pub cursor_ui_mode: CursorUiMode,
+    /// Whether to add the panel "Generation tools". It is on by default, but the panel only exists
+    /// with the feature `tools-panel`. Add the plugins of Bevy that show a user interface, such as
+    /// `DefaultPlugins`, before this one.
+    pub has_tools_panel: bool,
+}
+
+impl Default for DebugPluginConfig {
+    fn default() -> Self {
+        Self {
+            generation_view_mode: GenerationViewMode::default(),
+            cursor_ui_mode: CursorUiMode::default(),
+            has_tools_panel: true,
+        }
+    }
 }
 
 /// Runs the [`Generator`](ghx_proc_gen::generator::Generator) components, step by step or at once,
 /// and shows cursors on their grids.
 ///
 /// The entity of a generator also needs its [`RegularGrid`], a [`QueuedObserver`] of the generator,
-/// and a [`DebugGridView3d`] or a [`DebugGridView2d`]. With the feature `egui-edit`, the editor
-/// needs the `EguiPlugin` of `bevy_egui`.
+/// and a [`DebugGridView3d`] or a [`DebugGridView2d`]. With the feature `tools-panel`, it also
+/// shows the panel "Generation tools" at the right of the window. The panel adds the
+/// `FeathersCorePlugin` of Bevy. If your app adds the `FeathersPlugins` itself, add them first.
 ///
 /// Add one plugin for each coordinate system that you use. They share the settings of the first
 /// one. The app also needs the plugin [`GridDebugPlugin`] for each of these coordinate systems.
@@ -94,8 +116,11 @@ impl<C: CoordinateSystem> Plugin for ProcGenDebugRunnerPlugin<C> {
         cursor::add_systems::<C>(app);
         #[cfg(feature = "picking")]
         picking::add_systems::<C>(app);
-        #[cfg(feature = "egui-edit")]
-        egui_editor::add_systems::<C>(app);
+        #[cfg(feature = "tools-panel")]
+        {
+            editor::add_systems::<C>(app);
+            tools_panel::add_systems::<C>(app);
+        }
     }
 }
 
@@ -104,18 +129,43 @@ struct SharedPlugin(DebugPluginConfig);
 
 impl Plugin for SharedPlugin {
     fn build(&self, app: &mut App) {
-        let DebugPluginConfig {
-            generation_view_mode,
-            cursor_ui_mode,
-        } = self.0;
-        app.init_resource::<ProcGenKeyBindings>();
-        generation::add_shared_systems(app, generation_view_mode);
-        cursor::add_shared_systems(app, cursor_ui_mode);
+        use bevy::ecs::schedule::IntoScheduleConfigs;
+
+        let config = self.0;
+        app.init_resource::<ProcGenKeyBindings>().add_systems(
+            Update,
+            (
+                toggle_debug_grids_visibilities.run_if(is_just_pressed(|keys| keys.toggle_grids)),
+                toggle_grid_markers_visibilities
+                    .run_if(is_just_pressed(|keys| keys.toggle_markers)),
+            ),
+        );
+        generation::add_shared_systems(app, config.generation_view_mode);
+        cursor::add_shared_systems(app, config.cursor_ui_mode);
         #[cfg(feature = "picking")]
-        picking::add_shared_systems(app, cursor_ui_mode);
-        #[cfg(feature = "egui-edit")]
-        egui_editor::add_shared_systems(app);
+        picking::add_shared_systems(app, config.cursor_ui_mode);
+        #[cfg(feature = "tools-panel")]
+        {
+            editor::add_shared_systems(app);
+            tools_panel::add_shared_systems(app, config.has_tools_panel);
+        }
     }
+}
+
+/// Returns a condition for the systems that react to a key of the [`ProcGenKeyBindings`].
+pub(super) fn is_just_pressed(
+    key: fn(&ProcGenKeyBindings) -> KeyCode,
+) -> impl Fn(Res<ButtonInput<KeyCode>>, Res<ProcGenKeyBindings>) -> bool + Clone {
+    move |keys, key_bindings| keys.just_pressed(key(&key_bindings))
+}
+
+#[cfg(feature = "tools-panel")]
+pub(super) use super::tools_panel::is_menu_open as shortcuts_are_paused;
+
+/// Nothing else uses the keys of the plugin without the panel.
+#[cfg(not(feature = "tools-panel"))]
+pub(super) fn shortcuts_are_paused() -> bool {
+    false
 }
 
 /// Runs the generators and spawns their cells: a [`ProcGenDebugRunnerPlugin`] and a
@@ -141,6 +191,9 @@ impl<C: CoordinateSystem, A: BundleInserter> PluginGroup for ProcGenDebugPlugins
 
 /// The keys of the [`ProcGenDebugRunnerPlugin`]. Each one is the position of a key on a QWERTY
 /// keyboard.
+///
+/// The panel "Generation tools" lists the keys that it finds at startup, so insert this resource
+/// before.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct ProcGenKeyBindings {
     /// Moves the selection to the previous cell on the current axis.
@@ -160,10 +213,18 @@ pub struct ProcGenKeyBindings {
 
     /// Pauses the generation, or continues it.
     pub pause_toggle: KeyCode,
-    /// Generates one step, with [`GenerationViewMode::StepByStepManual`].
+    /// Generates one step while the generation is paused, or with
+    /// [`GenerationViewMode::StepByStepManual`].
     pub step: KeyCode,
     /// Generates while it is pressed, with [`GenerationViewMode::StepByStepManual`].
     pub continuous_step: KeyCode,
+
+    /// Shows or hides the panel "Generation tools", with the feature `tools-panel`.
+    pub toggle_panel: KeyCode,
+    /// Shows or hides the grids.
+    pub toggle_grids: KeyCode,
+    /// Shows or hides the markers.
+    pub toggle_markers: KeyCode,
 }
 
 impl Default for ProcGenKeyBindings {
@@ -179,6 +240,9 @@ impl Default for ProcGenKeyBindings {
             pause_toggle: KeyCode::Space,
             step: KeyCode::ArrowDown,
             continuous_step: KeyCode::ArrowUp,
+            toggle_panel: KeyCode::F1,
+            toggle_grids: KeyCode::F2,
+            toggle_markers: KeyCode::F3,
         }
     }
 }

@@ -30,7 +30,8 @@ bevy = { version = "0.20", default-features = false, features = [
 	"bevy_ui",                # UI toolkit
 	"bevy_ui_render",         # UI rendering
 	"bevy_window",            # Windowing layer
-	"tonemapping_luts",       # Support different camera Tonemapping modes (enables KTX2+zstd)
+	"tonemapping_luts",       # Support different camera Tonemapping modes (enables KTX2)
+	"zstd_rust",              # Reads the KTX2 files of the tonemapping
 	"default_font",           # Embed a minimal default font for text/UI
 	"reflect_auto_register",
 	"bevy_camera",

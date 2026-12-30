@@ -192,7 +192,7 @@ See for example the `bridge_start_bottom` socket in the canyon [example](#exampl
 ---
 You can choose the models of some cells: before the generation with `with_initial_cells` or `with_initial_grid`, or during the generation with `set_and_propagate`. [*[bevy plugin video example](https://github.com/Henauxg/ghx_proc_gen/blob/main/bevy_ghx_proc_gen/README.md#bevy-plugins)*].
 
-_The editor of the `ProcGenDebugPlugins` uses it._
+_The brush of the `ProcGenDebugPlugins` uses it._
 
 ### Observers
 ---

@@ -1,5 +1,54 @@
 # Changelog
 
+## Version 0.13.0 (not released)
+
+The debug plugin has a new panel, "Generation tools", made with `bevy_feathers`. It replaces the panel made with `bevy_egui`.
+
+`ghx_proc_gen` has no change. If your app also depends on it directly, raise both versions together.
+
+#### bevy-ghx-proc-gen
+
+##### Added
+
+- The panel "Generation tools", with the feature `tools-panel`, which is on by default. Besides the selected cell and the models to paint, it shows the progress, and it can run, step and restart the generation, change its settings, and list the keys
+- `GenerationRequest`, a message that generates one step, or starts again and only keeps the initial cells and the painted ones
+- `GenerationControlStatus::toggle`
+- `GenerationViewMode` can change while the app runs
+- The step key also works while the generation is paused, with every `GenerationViewMode`
+- Keys that show or hide the panel (F1), the grids (F2) and the markers (F3), in `ProcGenKeyBindings`
+- `is_pointer_over_tools_panel`, a condition for the systems of a camera that must ignore the mouse over the panel
+
+##### Changed
+
+- `CursorUiMode::None` is the default, because the panel describes the selected cell. To keep the text next to the cursors, choose `CursorUiMode::Overlay`
+- The text of `CursorUiMode::Panel` is at the bottom left of the screen instead of the bottom right
+- The debug plugin handles the keys F1, F2 and F3 itself. If your app already runs `toggle_editor`, `toggle_debug_grids_visibilities` or `toggle_grid_markers_visibilities` with one of these keys, remove your system. Otherwise, each press toggles twice, and nothing changes
+- `DebugPluginConfig` has the new field `has_tools_panel`, and `ProcGenKeyBindings` has `toggle_panel`, `toggle_grids` and `toggle_markers`. If your app lists every field, add them, or end with `..Default::default()`
+- Add the `DefaultPlugins` before the debug plugin, because the panel needs them. In an app without a user interface, set `has_tools_panel` to `false`
+- The systems of the brush run in `PostUpdate` instead of `EguiPrimaryContextPass`, the schedule of `bevy_egui`
+- If your app adds `read_cursor_move_from_keybinds` itself, run the new system `forget_cursor_move` before it. The parameters of `paint` and `update_painting_state` change, and `paint` needs the resource `GenerationControl`
+- `StepByStepTimed` and `ErrorMarkers` always exist, whatever the `GenerationViewMode`. A generation that fails with `GenerationViewMode::Final` now also shows where
+- `bevy_feathers` controls the mouse cursor of the windows. If your app has its own cursor, insert it as the resource `DefaultCursor` of Bevy
+- A web build now needs the feature `wasm_js` of `getrandom` 0.4, which `bevy_egui` turned on before. Add `getrandom = { version = "0.4", features = ["wasm_js"] }` to the dependencies of your app
+- If your app uses Bevy without its default features, but with `tonemapping_luts` or another feature that needs `zstd`, also turn on the feature `zstd_rust` of `bevy`. `bevy_egui` turned it on before
+
+##### Fixed
+
+- The brush stayed when another grid became active, with a model of the first grid. It is now removed
+- After the user completed a grid by painting, the generation only started again at the second run
+- When a painted cell made the generation fail, the first run only reported the failure again
+
+##### Removed or renamed
+
+| 0.12 | 0.13 |
+| --- | --- |
+| the feature `egui-edit` | the feature `tools-panel` |
+| `EguiPlugin` in your app, for the debug plugin | not needed |
+| the export `bevy_egui` | none: add `bevy_egui` to your dependencies if you use it |
+| `debug_plugin::egui_editor` | `debug_plugin::editor` for the brush, and `debug_plugin::tools_panel` for the panel |
+| `EditorConfig`, `editor_enabled`, `toggle_editor` | `ToolsPanelConfig`, `tools_panel_enabled`, `toggle_tools_panel` |
+| `draw_edition_panel` | none |
+
 ## Version 0.12.0 (2026-12-30)
 
 ### All crates

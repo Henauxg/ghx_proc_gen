@@ -14,6 +14,7 @@ use bevy::ecs::resource::Resource;
 use bevy::ecs::system::ResMut;
 use bevy::input::keyboard::KeyCode;
 use bevy::input::mouse::MouseButton;
+use bevy::input::touch::Touches;
 use bevy::input::ButtonInput;
 use bevy::mesh::Mesh;
 #[cfg(feature = "picking")]
@@ -56,6 +57,7 @@ fn new_app(generation_view_mode: GenerationViewMode) -> App {
     new_app_with(DebugPluginConfig {
         generation_view_mode,
         cursor_ui_mode: CursorUiMode::None,
+        has_tools_panel: false,
     })
 }
 
@@ -76,6 +78,7 @@ fn new_app_with(config: DebugPluginConfig) -> App {
     .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME))
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ButtonInput<MouseButton>>()
+    .init_resource::<Touches>()
     .init_resource::<Assets<Mesh>>()
     .init_resource::<TextIterScratch>()
     .init_resource::<Events>()
@@ -164,6 +167,7 @@ fn the_panel_is_empty_without_a_cursor() {
     let mut app = new_app_with(DebugPluginConfig {
         generation_view_mode: GenerationViewMode::Final,
         cursor_ui_mode: CursorUiMode::Panel,
+        has_tools_panel: false,
     });
     app.update();
     let world = app.world_mut();

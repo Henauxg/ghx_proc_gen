@@ -1,12 +1,14 @@
-//! Plugins that show a generation step by step, with cursors that inspect the cells and an editor
-//! that sets their models.
+//! Plugins that show a generation step by step, with cursors that inspect the cells, and a panel
+//! that controls the generation and paints models.
 
 pub mod cursor;
-#[cfg(feature = "egui-edit")]
-pub mod egui_editor;
+#[cfg(feature = "tools-panel")]
+pub mod editor;
 pub mod generation;
 #[cfg(feature = "picking")]
 pub mod picking;
+#[cfg(feature = "tools-panel")]
+pub mod tools_panel;
 
 mod plugin;
 

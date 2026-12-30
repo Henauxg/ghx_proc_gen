@@ -41,10 +41,13 @@ use crate::events::{CellsGeneratedEvent, GenerationResetEvent};
 use crate::named_observer::add_named_observer;
 
 use super::generation::{dequeue_generation_updates, ActiveGeneration};
-use super::plugin::{CursorUiMode, GridCursorsUiSettings, ProcGenKeyBindings};
+use super::plugin::{
+    shortcuts_are_paused, CursorUiMode, GridCursorsUiSettings, ProcGenKeyBindings,
+};
 
 /// Adds what the cursors on the grids of every coordinate system share.
 pub(super) fn add_shared_systems(app: &mut App, ui_mode: CursorUiMode) {
+    use bevy::ecs::schedule::common_conditions::not;
     use bevy::ecs::schedule::IntoScheduleConfigs;
 
     app.init_resource::<SelectionCursorMarkerSettings>()
@@ -60,9 +63,14 @@ pub(super) fn add_shared_systems(app: &mut App, ui_mode: CursorUiMode) {
             PreUpdate,
             (
                 forget_removed_generations,
-                deselect_from_keybinds,
-                switch_generation_selection_from_keybinds,
-                read_cursor_move_from_keybinds,
+                forget_cursor_move,
+                (
+                    deselect_from_keybinds,
+                    switch_generation_selection_from_keybinds,
+                    read_cursor_move_from_keybinds,
+                )
+                    .chain()
+                    .run_if(not(shortcuts_are_paused)),
             )
                 .chain(),
         );
@@ -318,10 +326,10 @@ pub fn setup_cursors_panel(mut commands: Commands, ui_config: Res<GridCursorsUiS
             BackgroundColor(ui_config.background_color),
             Node {
                 position_type: PositionType::Absolute,
-                right: Val::Percent(1.),
+                left: Val::Percent(1.),
                 bottom: Val::Percent(1.),
                 top: Val::Auto,
-                left: Val::Auto,
+                right: Val::Auto,
                 padding: UiRect::all(Val::Px(4.0)),
                 ..default()
             },
@@ -606,6 +614,11 @@ pub struct CursorMove {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PendingCursorMove(pub Option<CursorMove>);
 
+/// Removes the [`PendingCursorMove`] of the last frame.
+pub fn forget_cursor_move(mut pending_move: ResMut<PendingCursorMove>) {
+    pending_move.0 = None;
+}
+
 /// Updates the [`PendingCursorMove`] when the user presses the key of an axis with
 /// [`ProcGenKeyBindings::prev_cell`] or [`ProcGenKeyBindings::next_cell`].
 ///
@@ -623,7 +636,6 @@ pub fn read_cursor_move_from_keybinds(
     mut selection_cursor: Query<&mut Cursor, With<SelectCursor>>,
     generations: Query<Entity, With<DebugGeneration>>,
 ) {
-    pending_move.0 = None;
     let Ok(mut cursor) = selection_cursor.single_mut() else {
         return;
     };

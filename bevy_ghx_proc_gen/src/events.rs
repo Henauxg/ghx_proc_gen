@@ -17,7 +17,8 @@ pub struct GridGeneratedEvent<C: CoordinateSystem> {
     pub grid_data: GridData<C, ModelInstance>,
 }
 
-/// The generator of this entity starts again with an empty grid.
+/// The generator of this entity starts again, and only keeps the initial cells and the painted
+/// ones.
 #[derive(EntityEvent, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenerationResetEvent(pub Entity);
 

@@ -1,6 +1,6 @@
 [package]
 name = "bevy_ghx_proc_gen"
-version = "0.12.0"
+version = "0.13.0"
 description = "Bevy plugins for 2D & 3D procedural generation on square and hex grids, with WFC/Model synthesis"
 repository = "https://github.com/Henauxg/ghx_proc_gen"
 documentation = "https://docs.rs/bevy_ghx_proc_gen"
@@ -16,7 +16,7 @@ default = [
     "simple-plugin",
     "debug-plugin",
     "picking",
-    "egui-edit",
+    "tools-panel",
     "default-bundle-inserters",
     "log",
 ]
@@ -36,8 +36,15 @@ picking = [
     "bevy/bevy_pbr",     # Shows the cells that the cursor can target in 3D
     "bevy/bevy_sprite",  # Shows them in 2D
 ]
-# Enables an egui editor panel to inspect cells and paint models
-egui-edit = ["dep:bevy_egui", "picking"]
+# Enables the panel of the debug plugin, which controls the generation, inspects cells and paints models
+tools-panel = [
+    "debug-plugin",
+    "picking",
+    "bevy/bevy_feathers", # Provides the widgets
+    "bevy/bevy_scene",    # Provides the macro that describes them
+    "bevy/custom_cursor", # The widgets turn it on in `bevy_window`, and `bevy_winit` then needs it too
+    "bevy/png",           # Reads the icons
+]
 # Adds some default assets bundle spawners for basic types: Handle<Image>, Handle<WorldAsset>, MaterialMesh and PbrMesh
 default-bundle-inserters = [
     "bevy/bevy_world_serialization",
@@ -50,7 +57,7 @@ log = ["bevy/bevy_log"]
 
 [dependencies]
 # Owned dependencies
-ghx_proc_gen = { path = "../ghx_proc_gen", version = "0.12.0", features = [
+ghx_proc_gen = { path = "../ghx_proc_gen", version = "0.13.0", features = [
     "bevy",
 ] }
 
@@ -62,18 +69,18 @@ bevy = { version = "0.20", default-features = false, features = [
 # Optional dependencies
 # Only enabled when the "debug-plugin" feature is enabled
 bevy_ghx_grid = { version = "0.12.0", optional = true, features = [] }
-# Only enabled when the "egui-edit" feature is enabled
-bevy_egui = { version = "0.43", optional = true, default-features = false, features = [
-    "default_fonts",
-    "render",
-] }
 
 [dev-dependencies]
 # The tests run the systems on several threads, as an app does. This can reveal
 # two systems that need an explicit order.
 bevy = { version = "0.20", default-features = false, features = [
     "multi_threaded",
+    "x11", # On Linux, `bevy_winit` needs `x11` or `wayland`
 ] }
+
+[package.metadata.docs.rs]
+# docs.rs builds on Linux, where `bevy_winit` needs `x11` or `wayland`.
+features = ["bevy/x11"]
 
 [lints.rust]
 missing_docs = "deny"
