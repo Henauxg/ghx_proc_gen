@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.13.0 (not released)
+## Version 0.13.0 (2026-12-30)
 
 The debug plugin has a new panel, "Generation tools", made with `bevy_feathers`. It replaces the panel made with `bevy_egui`.
 
