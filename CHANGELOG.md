@@ -17,6 +17,13 @@
 ##### Changed
 
 - The type of the grid in `Generator` and `QueuedStatefulObserver` is `RegularGrid` by default, as in `GridData`: `Generator<Cartesian2D>` is the same type as `Generator<Cartesian2D, RegularGrid<Cartesian2D>>`. Code that names the grid still compiles
+- The generator chooses the next cell without looking at every cell, with each `CellSelectionHeuristic`. The time no longer grows with the square of the number of cells. For example, the rules of the example `pillars` fill a grid of 30 x 7 x 70 cells in 5 ms instead of 191 ms
+- With the same seed, the generator gives other results than in version 0.11. To keep a map, save the generated grid instead of its seed. On the example `canyon`, the generation fails as often as before
+
+##### Fixed
+
+- With `CellSelectionHeuristic::Random`, the same seed gave other results on 32-bit targets, such as web builds, than on 64-bit ones
+- `CellSelectionHeuristic::MinimumEntropy` chose cells too early or too late if a model weighed much more than the others, such as a million times more
 
 #### bevy-ghx-proc-gen
 

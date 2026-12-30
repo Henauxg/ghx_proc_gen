@@ -94,7 +94,11 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         let cells_count = grid.cell_count();
         let models_count = rules.models_count();
         Self {
-            cell_selector: CellSelector::new(cell_selection_heuristic, &rules, cells_count),
+            cell_selector: CellSelector::new(
+                cell_selection_heuristic,
+                rules.weights(),
+                cells_count,
+            ),
             model_selection_heuristic,
             observers,
             status: SolverStatus::Ongoing,
@@ -215,7 +219,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         self.possible_models.fill(true);
         self.possible_models_counts.fill(self.rules.models_count());
         self.removals.clear();
-        self.cell_selector.reset();
+        self.cell_selector.reset(self.grid.cell_count());
         self.notify(GenerationUpdate::Reinitializing(self.seed));
 
         let mut status = self.initialize_supports(collector)?;
@@ -420,6 +424,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
             }
         }
         self.possible_models_counts[cell_index.get()] = 1;
+        self.cell_selector.close_cell(cell_index);
     }
 
     /// Removes a model that still fits on a cell.
