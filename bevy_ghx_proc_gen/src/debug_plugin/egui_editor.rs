@@ -19,7 +19,6 @@ use ghx_proc_gen::generator::model::ModelInstance;
 use ghx_proc_gen::generator::rules::ModelInfo;
 use ghx_proc_gen::generator::{Generator, ModelVariations, Persistence};
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 use ghx_proc_gen::ghx_grid::rotation::GridRotation;
 
 use crate::grid_cell::{CursorTarget, GridCell};
@@ -108,7 +107,7 @@ pub fn toggle_editor(mut editor_config: ResMut<EditorConfig>) {
 }
 
 /// Returns whether each cell already has its model, so that there is nothing left to paint.
-fn is_finished<C: CoordinateSystem>(generator: &Generator<C, RegularGrid<C>>) -> bool {
+fn is_finished<C: CoordinateSystem>(generator: &Generator<C>) -> bool {
     generator.cells_left() == 0
 }
 
@@ -122,7 +121,7 @@ pub fn draw_edition_panel<C: CoordinateSystem>(
     mut contexts: EguiContexts,
     active_generation: Res<ActiveGeneration>,
     mut brush_events: MessageWriter<BrushEvent>,
-    generations: Query<&Generator<C, RegularGrid<C>>>,
+    generations: Query<&Generator<C>>,
     selection_cursor: Query<(&Cursor, &CursorInfo), With<SelectCursor>>,
 ) -> Result {
     let Some(active_generation) = active_generation.0 else {
@@ -159,7 +158,7 @@ pub fn draw_edition_panel<C: CoordinateSystem>(
 
 fn draw_rules_and_selection<C: CoordinateSystem>(
     ui: &mut egui::Ui,
-    generator: &Generator<C, RegularGrid<C>>,
+    generator: &Generator<C>,
     cursor: &Cursor,
     cursor_info: &CursorInfo,
 ) {
@@ -278,7 +277,7 @@ pub fn update_painting_state<C: CoordinateSystem>(
     buttons: Res<ButtonInput<MouseButton>>,
     touches: Res<Touches>,
     active_generation: Res<ActiveGeneration>,
-    generations: Query<&Generator<C, RegularGrid<C>>>,
+    generations: Query<&Generator<C>>,
     mut selected_cells: MessageReader<CellSelectedMessage>,
     cursor_targets: Query<(), With<CursorTarget>>,
 ) {
@@ -306,7 +305,7 @@ pub fn paint<C: CoordinateSystem>(
     active_generation: Res<ActiveGeneration>,
     mut cells_under_mouse: MessageReader<CellOverMessage>,
     mut clicked_cells: MessageReader<CellSelectedMessage>,
-    mut generations: Query<&mut Generator<C, RegularGrid<C>>>,
+    mut generations: Query<&mut Generator<C>>,
     cursor_targets: Query<(&GridCell, &ChildOf), With<CursorTarget>>,
 ) {
     let entity = active_generation.0.filter(|_| editor_context.painting);

@@ -9,7 +9,6 @@ use bevy::app::App;
 use bevy::asset::Assets;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::ChildOf;
-use bevy::ecs::message::Messages;
 use bevy::ecs::observer::On;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::ResMut;
@@ -21,7 +20,7 @@ use bevy::mesh::Mesh;
 use bevy::pbr::StandardMaterial;
 use bevy::text::{TextIterScratch, TextSpan};
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
-use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::{GridMarker, MarkerDespawnEvent};
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::GridMarker;
 use bevy_ghx_proc_gen::debug_plugin::generation::{
     ActiveGeneration, ErrorMarkers, GenerationControl, GenerationControlStatus, GenerationViewMode,
 };
@@ -38,7 +37,7 @@ use bevy_ghx_proc_gen::proc_gen::ghx_grid::hex::coordinates::Hex2D;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
 use bevy_ghx_proc_gen::{CellsGeneratedEvent, GenerationResetEvent};
 
-type SquareGenerator = Generator<Cartesian2D, RegularGrid<Cartesian2D>>;
+type SquareGenerator = Generator<Cartesian2D>;
 
 const FRAME: Duration = Duration::from_millis(100);
 
@@ -80,7 +79,6 @@ fn new_app_with(config: DebugPluginConfig) -> App {
     .init_resource::<Assets<Mesh>>()
     .init_resource::<TextIterScratch>()
     .init_resource::<Events>()
-    .add_message::<MarkerDespawnEvent>()
     .add_observer(
         |reset: On<GenerationResetEvent>, mut events: ResMut<Events>| {
             events.0.push(Event::Reset(reset.event().0));
@@ -264,11 +262,7 @@ fn a_failed_cell_has_a_marker_until_the_generation_starts_again() {
     assert!(is_paused(&mut app));
     let markers = app.world().get::<ErrorMarkers>(entity).unwrap();
     assert_eq!(markers.0, []);
-    let mut messages = app
-        .world_mut()
-        .resource_mut::<Messages<MarkerDespawnEvent>>();
-    let removed: Vec<MarkerDespawnEvent> = messages.drain().collect();
-    assert_eq!(removed, [MarkerDespawnEvent::Marker(marker)]);
+    assert!(app.world().get_entity(marker).is_err());
 
     control(&mut app).pause_on_error = false;
     run_frame(&mut app);

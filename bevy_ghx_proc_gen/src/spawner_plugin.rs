@@ -16,7 +16,7 @@ use bevy::math::Vec3;
 use ghx_proc_gen::generator::model::{ModelIndex, ModelInstance};
 use ghx_proc_gen::generator::Generator;
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_proc_gen::ghx_grid::grid::GridIndex;
+use ghx_proc_gen::ghx_grid::grid::CellIndex;
 use ghx_proc_gen::ghx_grid::layout::{GridLayout, HexTop};
 use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
@@ -116,7 +116,7 @@ pub fn spawn_cell<C: CoordinateSystem, A: BundleInserter>(
     grid: &RegularGrid<C>,
     cell_spawner: &CellsSpawner<A>,
     instance: &ModelInstance,
-    cell_index: GridIndex,
+    cell_index: CellIndex,
 ) {
     let assets = cell_spawner.assets.get(&instance.model_index);
     let (Some(assets), Some(cell)) = (assets, grid.pos_from_index(cell_index)) else {
@@ -153,9 +153,9 @@ pub fn spawn_cell<C: CoordinateSystem, A: BundleInserter>(
 
 /// Adds a [`VoidCells`] to each new generator that has none.
 pub fn insert_void_cells_to_new_generations<C: CoordinateSystem, A: BundleInserter>(
-    new_generator: On<Add<Generator<C, RegularGrid<C>>>>,
+    new_generator: On<Add<Generator<C>>>,
     mut commands: Commands,
-    new_generations: Query<(&Generator<C, RegularGrid<C>>, &CellsSpawner<A>), Without<VoidCells>>,
+    new_generations: Query<(&Generator<C>, &CellsSpawner<A>), Without<VoidCells>>,
 ) {
     let entity = new_generator.event().entity;
     let Ok((generator, cells_spawner)) = new_generations.get(entity) else {
@@ -173,13 +173,13 @@ pub fn insert_void_cells_to_new_generations<C: CoordinateSystem, A: BundleInsert
 pub fn default_grid_spawner<C: CoordinateSystem, A: BundleInserter>(
     grid_generated: On<GridGeneratedEvent<C>>,
     mut commands: Commands,
-    generators: Query<(&CellsSpawner<A>, &Generator<C, RegularGrid<C>>)>,
+    generators: Query<(&CellsSpawner<A>, &Generator<C>)>,
 ) {
     let GridGeneratedEvent { entity, grid_data } = grid_generated.event();
     let Ok((cell_spawner, generator)) = generators.get(*entity) else {
         return;
     };
-    for (cell_index, instance) in grid_data.iter().enumerate() {
+    for (cell_index, instance) in grid_data.iter_with_index() {
         spawn_cell(
             &mut commands,
             *entity,
@@ -195,7 +195,7 @@ pub fn default_grid_spawner<C: CoordinateSystem, A: BundleInserter>(
 pub fn default_cell_despawner<C: CoordinateSystem>(
     reset: On<GenerationResetEvent>,
     mut commands: Commands,
-    generators: Query<&Children, With<Generator<C, RegularGrid<C>>>>,
+    generators: Query<&Children, With<Generator<C>>>,
     existing_cells: Query<Entity, With<GridCell>>,
 ) {
     let Ok(children) = generators.get(reset.event().0) else {
@@ -211,7 +211,7 @@ pub fn default_cell_despawner<C: CoordinateSystem>(
 pub fn default_cell_spawner<C: CoordinateSystem, A: BundleInserter>(
     cells_generated: On<CellsGeneratedEvent>,
     mut commands: Commands,
-    generators: Query<(&CellsSpawner<A>, &Generator<C, RegularGrid<C>>)>,
+    generators: Query<(&CellsSpawner<A>, &Generator<C>)>,
 ) {
     let CellsGeneratedEvent { entity, cells } = cells_generated.event();
     let Ok((cell_spawner, generator)) = generators.get(*entity) else {

@@ -15,6 +15,7 @@ use ghx_grid::cartesian::coordinates::Cartesian3D;
 use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::cartesian::rotation::CartesianRotation;
 use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::direction::GridDirection;
 use ghx_grid::rotation::{GridRotation, Rotation};
 #[cfg(feature = "debug-traces")]
 use tracing::warn;
@@ -179,13 +180,11 @@ impl<C: CoordinateSystem> ModelTemplate<C> {
 
     /// Returns the sockets of each side, after a rotation around `axis`.
     fn rotated_sockets(&self, rotation: C::Rotation, axis: C::Direction) -> Vec<Vec<Socket>> {
-        use ghx_grid::direction::GridDirection;
-
         let mut rotated_sockets = self.sockets.clone();
 
         // The sockets on the axis stay on their side, but they are turned. In 2D, there are none.
         for direction in [axis, axis.opposite()] {
-            if let Some(sockets) = rotated_sockets.get_mut(direction.into()) {
+            if let Some(sockets) = rotated_sockets.get_mut(direction.index().get()) {
                 for socket in sockets {
                     *socket = socket.rotated(rotation);
                 }
@@ -197,10 +196,10 @@ impl<C: CoordinateSystem> ModelTemplate<C> {
         let sources = basis
             .iter()
             .cycle()
-            .skip(basis.len().saturating_sub(rotation.index()));
+            .skip(basis.len().saturating_sub(rotation.index().get()));
         for (&source, &target) in sources.zip(basis) {
-            let source = self.sockets.get(source.into());
-            let target = rotated_sockets.get_mut(target.into());
+            let source = self.sockets.get(source.index().get());
+            let target = rotated_sockets.get_mut(target.index().get());
             if let (Some(source), Some(target)) = (source, target) {
                 target.clone_from(source);
             }
@@ -421,9 +420,9 @@ impl<C: CoordinateSystem> ModelVariation<C> {
     }
 
     /// Returns the sockets on the side of this direction.
-    pub(super) fn sockets(&self, direction: impl Into<usize>) -> &[Socket] {
+    pub(super) fn sockets(&self, direction: impl GridDirection) -> &[Socket] {
         self.sockets
-            .get(direction.into())
+            .get(direction.index().get())
             .map_or(&[], Vec::as_slice)
     }
 }

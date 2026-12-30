@@ -825,9 +825,9 @@ dependencies = [
 
 [[package]]
 name = "bevy_ghx_grid"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be4154238ac390b294bfccb6a776e45d9a2c29c8e0f35d44cce3f8914e1f0d0c"
+checksum = "cff7c0a27176b156c495b0d56cb8ccafe4a5f6602326daae90b1a4caa401a8e5"
 dependencies = [
  "bevy",
  "ghx_grid",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "bevy_ghx_proc_gen"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "bevy",
  "bevy_egui",
@@ -2713,9 +2713,9 @@ dependencies = [
 
 [[package]]
 name = "ghx_grid"
-version = "0.11.0"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce1b034189116b4c411ba0c00b1ec1fa3a4be6cb5e6058a16d6c33ed51867ed5"
+checksum = "82c2953174074e758ac8df9a55aefee9e4b5d2cf19401fe4651239f04af7bde0"
 dependencies = [
  "bevy",
  "serde",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "ghx_proc_gen"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "bevy",
  "bitvec",

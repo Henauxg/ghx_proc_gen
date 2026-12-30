@@ -61,7 +61,7 @@ fn instance_text(instance: &ModelInstance) -> String {
 fn write_generation<C: CartesianCoordinates>(
     text: &mut String,
     title: &str,
-    generator: &mut Generator<C, RegularGrid<C>>,
+    generator: &mut Generator<C>,
 ) {
     writeln!(text, "# {title}").unwrap();
     match generator.generate_grid() {

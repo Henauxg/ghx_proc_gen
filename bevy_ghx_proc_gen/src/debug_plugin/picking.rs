@@ -32,13 +32,12 @@ use bevy::transform::components::Transform;
 use bevy::ui::widget::TextUiWriter;
 use bevy::ui::UiSystems;
 use bevy::utils::default;
-use bevy_ghx_grid::debug_plugin::markers::MarkerDespawnEvent;
 use bevy_ghx_grid::debug_plugin::view::{DebugGridView, DebugGridView2d, DebugGridView3d};
 use ghx_proc_gen::generator::Generator;
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_proc_gen::ghx_grid::grid::GridIndex;
+use ghx_proc_gen::ghx_grid::grid::CellIndex;
 use ghx_proc_gen::ghx_grid::layout::GridLayout;
-use ghx_proc_gen::ghx_grid::position::{GridDelta, GridPosition};
+use ghx_proc_gen::ghx_grid::position::{CellPosition, GridDelta};
 use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 use crate::events::GenerationResetEvent;
@@ -49,7 +48,7 @@ use super::cursor::{
     self, Cursor, CursorAxis, CursorBehavior, CursorInfo, CursorMarkerSettings, CursorsPanelText,
     SelectCursor, SelectionCursorMarkerSettings, TargetedCell,
 };
-use super::generation::ActiveGeneration;
+use super::generation::{dequeue_generation_updates, ActiveGeneration};
 use super::plugin::{CursorUiMode, ProcGenKeyBindings};
 
 /// Adds what the mouse needs on the grids of every coordinate system.
@@ -105,6 +104,9 @@ pub(super) fn add_systems<C: CoordinateSystem>(app: &mut App) {
             )
                 .chain()
                 .after(picking_remove_previous_over_cursor)
+                // Otherwise, a generation that starts again could remove the new cursor before its
+                // marker exists, and the marker would stay.
+                .after(dequeue_generation_updates::<C>)
                 // Otherwise, the user interface can show a cell one frame too late.
                 .before(cursor::update_cursors_info_on_cursors_changes::<C>),
         ),
@@ -224,20 +226,20 @@ pub fn update_over_cursor_panel_text(
 /// no [`CellOutMessage`].
 pub fn update_over_cursor_on_generation_reset(
     reset: On<GenerationResetEvent>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
+    mut commands: Commands,
     mut over_cursor: Query<&mut Cursor, With<OverCursor>>,
 ) {
     let Ok(mut cursor) = over_cursor.single_mut() else {
         return;
     };
     if cursor.0.is_some_and(|cell| cell.grid == reset.event().0) {
-        cursor::clear_cursor(&mut cursor, &mut marker_events);
+        cursor::clear_cursor(&mut cursor, &mut commands);
     }
 }
 
 /// Moves a cursor to the cell of the last message.
 ///
-/// If you add this system yourself, run it before
+/// If you add this system yourself, run it after [`dequeue_generation_updates`] and before
 /// [`update_cursors_info_on_cursors_changes`](cursor::update_cursors_info_on_cursors_changes).
 pub fn picking_update_cursors_position<
     C: CoordinateSystem,
@@ -249,10 +251,9 @@ pub fn picking_update_cursors_position<
     marker_settings: Res<S>,
     mut active_generation: ResMut<ActiveGeneration>,
     mut messages: MessageReader<M>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     grid_cells: Query<(&GridCell, &ChildOf)>,
     mut cursor: Query<&mut Cursor, With<B>>,
-    generations: Query<&RegularGrid<C>, With<Generator<C, RegularGrid<C>>>>,
+    generations: Query<&RegularGrid<C>, With<Generator<C>>>,
 ) {
     let Some(message) = messages.read().last() else {
         return;
@@ -275,7 +276,7 @@ pub fn picking_update_cursors_position<
     if B::updates_active_generation() {
         active_generation.0 = Some(grid_entity);
     }
-    cursor::clear_cursor(&mut cursor, &mut marker_events);
+    cursor::clear_cursor(&mut cursor, &mut commands);
     cursor.0 = cursor::spawn_marker_and_create_cursor(
         &mut commands,
         grid_entity,
@@ -287,8 +288,8 @@ pub fn picking_update_cursors_position<
 
 /// Removes the cursor under the mouse when the mouse leaves its cell.
 pub fn picking_remove_previous_over_cursor(
+    mut commands: Commands,
     mut out_messages: MessageReader<CellOutMessage>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     cells: Query<&GridCell>,
     mut over_cursor: Query<&mut Cursor, With<OverCursor>>,
 ) {
@@ -302,7 +303,7 @@ pub fn picking_remove_previous_over_cursor(
         return;
     };
     if cursor.0.is_some_and(|cell| cell.index == cell_index) {
-        cursor::clear_cursor(&mut cursor, &mut marker_events);
+        cursor::clear_cursor(&mut cursor, &mut commands);
     }
 }
 
@@ -347,7 +348,7 @@ pub struct ActiveCursorTargets {
     /// The entity of the grid.
     pub grid: Entity,
     /// The selected cell.
-    pub from_cell: GridIndex,
+    pub from_cell: CellIndex,
 }
 
 /// Shows [`CursorTarget`] cells while the key of an axis is pressed, so that the user can point at
@@ -363,7 +364,6 @@ pub fn update_cursor_targets_cells<C: CoordinateSystem>(
     cursor_target_assets: Res<CursorTargetAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     key_bindings: Res<ProcGenKeyBindings>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     selection_cursor: Query<&Cursor, With<SelectCursor>>,
     mut over_cursor: Query<&mut Cursor, (With<OverCursor>, Without<SelectCursor>)>,
     grids_3d: Query<(&RegularGrid<C>, &DebugGridView), With<DebugGridView3d>>,
@@ -400,7 +400,7 @@ pub fn update_cursor_targets_cells<C: CoordinateSystem>(
         // There is no `CellOutMessage` for a despawned cell.
         if let Ok(mut over_cursor) = over_cursor.single_mut() {
             if over_cursor.0.is_some_and(|cell| cell.grid == grid) {
-                cursor::clear_cursor(&mut over_cursor, &mut marker_events);
+                cursor::clear_cursor(&mut over_cursor, &mut commands);
             }
         }
     }
@@ -446,15 +446,13 @@ pub fn update_cursor_targets_cells<C: CoordinateSystem>(
 
 fn target_cells<'grid, C: CoordinateSystem>(
     grid: &'grid RegularGrid<C>,
-    is_target: impl Fn(GridPosition) -> bool + 'grid,
-) -> impl Iterator<Item = (GridIndex, GridPosition)> + 'grid {
-    let cells = grid
-        .indexes()
-        .filter_map(|index| Some((index, grid.pos_from_index(index)?)));
+    is_target: impl Fn(CellPosition) -> bool + 'grid,
+) -> impl Iterator<Item = (CellIndex, CellPosition)> + 'grid {
+    let cells = grid.indexes().zip(grid.positions());
     cells.filter(move |&(_, position)| is_target(position))
 }
 
-fn is_target_3d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) -> bool {
+fn is_target_3d(axis: CursorAxis, selected: TargetedCell, target: CellPosition) -> bool {
     let selected = selected.position;
     let is_same_x = target.x == selected.x;
     let is_same_y = target.y == selected.y;
@@ -466,7 +464,7 @@ fn is_target_3d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) 
     }
 }
 
-fn is_target_2d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) -> bool {
+fn is_target_2d(axis: CursorAxis, selected: TargetedCell, target: CellPosition) -> bool {
     let selected = selected.position;
     let is_in_layer = target.z == selected.z;
     match axis {
@@ -480,7 +478,7 @@ fn is_target_2d(axis: CursorAxis, selected: TargetedCell, target: GridPosition) 
 /// Returns the shape of a cell, around its centre.
 fn cell_mesh<C: CoordinateSystem>(layout: &GridLayout, scale: f32) -> Mesh {
     let system = C::default();
-    let cell = GridPosition::default();
+    let cell = CellPosition::default();
     let height = Vec3::from(layout.offset::<C>(cell, system.delta(cell, system.up(), 1)));
     let half_height = height / 2.0;
     let corners: Vec<Vec3> = layout
@@ -522,7 +520,7 @@ fn cell_mesh<C: CoordinateSystem>(layout: &GridLayout, scale: f32) -> Mesh {
 fn sprite_size<C: CoordinateSystem>(layout: &GridLayout) -> Vec2 {
     let way = |dx, dy| {
         let delta = GridDelta::new(dx, dy, 0);
-        Vec3::from(layout.offset::<C>(GridPosition::default(), delta)).abs()
+        Vec3::from(layout.offset::<C>(CellPosition::default(), delta)).abs()
     };
     // The next row is shifted on a hex grid, but not the one after it.
     let size = way(1, 0) + way(0, 2) / 2.0;

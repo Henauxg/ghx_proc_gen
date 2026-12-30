@@ -23,7 +23,8 @@
 //! let grid = RegularGrid::new_cartesian_2d(8, 8);
 //! let mut generator = GeneratorBuilder::new().with_rules(rules).with_grid(grid).build()?;
 //! let (_, chessboard) = generator.generate_grid()?;
-//! assert_ne!(chessboard[0].model_index, chessboard[1].model_index);
+//! let cells = chessboard.as_slice();
+//! assert_ne!(cells[0].model_index, cells[1].model_index);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

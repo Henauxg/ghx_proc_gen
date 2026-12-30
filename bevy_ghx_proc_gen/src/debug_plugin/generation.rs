@@ -7,7 +7,6 @@ use bevy::color::palettes::css::RED;
 use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
-use bevy::ecs::message::MessageWriter;
 use bevy::ecs::query::{With, Without};
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Commands, Query, Res, ResMut};
@@ -18,7 +17,7 @@ use bevy::log::{info, warn};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::{Deref, DerefMut};
 use bevy::time::{Time, Timer, TimerMode};
-use bevy_ghx_grid::debug_plugin::markers::{self, MarkerDespawnEvent};
+use bevy_ghx_grid::debug_plugin::markers;
 use ghx_proc_gen::generator::observer::{GenerationUpdate, QueuedObserver};
 use ghx_proc_gen::generator::{GenerationStatus, Generator};
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
@@ -169,7 +168,7 @@ pub struct ActiveGeneration(pub Option<Entity>);
 /// Adds [`ErrorMarkers`] to each new generator.
 pub fn insert_error_markers_to_new_generations<C: CoordinateSystem>(
     mut commands: Commands,
-    new_generations: Query<Entity, (With<Generator<C, RegularGrid<C>>>, Without<ErrorMarkers>)>,
+    new_generations: Query<Entity, (With<Generator<C>>, Without<ErrorMarkers>)>,
 ) {
     for entity in &new_generations {
         commands.entity(entity).insert(ErrorMarkers::default());
@@ -179,7 +178,7 @@ pub fn insert_error_markers_to_new_generations<C: CoordinateSystem>(
 /// Chooses the active generation if there is none.
 pub fn update_active_generation<C: CoordinateSystem>(
     mut active_generation: ResMut<ActiveGeneration>,
-    generations: Query<Entity, (With<Generator<C, RegularGrid<C>>>, With<RegularGrid<C>>)>,
+    generations: Query<Entity, (With<Generator<C>>, With<RegularGrid<C>>)>,
 ) {
     if active_generation.0.is_some() {
         return;
@@ -206,7 +205,7 @@ pub fn update_generation_control(
 /// Starts the generator again if it has to, and returns whether the generation can go on.
 fn reinitialize_if_needed<C: CoordinateSystem>(
     generation_control: &mut GenerationControl,
-    generator: &mut Generator<C, RegularGrid<C>>,
+    generator: &mut Generator<C>,
     entity: Entity,
 ) -> bool {
     if !generation_control.need_reinit.remove(&entity) {
@@ -229,7 +228,7 @@ fn reinitialize_if_needed<C: CoordinateSystem>(
 )]
 fn handle_generation_done<C: CoordinateSystem>(
     generation_control: &mut GenerationControl,
-    generator: &Generator<C, RegularGrid<C>>,
+    generator: &Generator<C>,
     entity: Entity,
     try_count: u32,
 ) {
@@ -251,7 +250,7 @@ fn handle_generation_done<C: CoordinateSystem>(
 )]
 fn handle_generation_error<C: CoordinateSystem>(
     generation_control: &mut GenerationControl,
-    generator: &Generator<C, RegularGrid<C>>,
+    generator: &Generator<C>,
     entity: Entity,
     error: GeneratorError,
 ) {
@@ -272,7 +271,7 @@ fn handle_generation_error<C: CoordinateSystem>(
 pub fn generate_all<C: CoordinateSystem>(
     mut generation_control: ResMut<GenerationControl>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generators: Query<&mut Generator<C, RegularGrid<C>>, With<QueuedObserver>>,
+    mut observed_generators: Query<&mut Generator<C>, With<QueuedObserver>>,
 ) {
     if generation_control.status != GenerationControlStatus::Ongoing {
         return;
@@ -301,10 +300,7 @@ pub fn step_by_step_input_update<C: CoordinateSystem>(
     key_bindings: Res<ProcGenKeyBindings>,
     mut generation_control: ResMut<GenerationControl>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generators: Query<
-        (&mut Generator<C, RegularGrid<C>>, Option<&VoidCells>),
-        With<QueuedObserver>,
-    >,
+    mut observed_generators: Query<(&mut Generator<C>, Option<&VoidCells>), With<QueuedObserver>>,
 ) {
     let is_step_requested =
         keys.just_pressed(key_bindings.step) || keys.pressed(key_bindings.continuous_step);
@@ -336,10 +332,7 @@ pub fn step_by_step_timed_update<C: CoordinateSystem>(
     mut generation_control: ResMut<GenerationControl>,
     steps_and_timer: Res<StepByStepTimed>,
     active_generation: Res<ActiveGeneration>,
-    mut observed_generators: Query<
-        (&mut Generator<C, RegularGrid<C>>, Option<&VoidCells>),
-        With<QueuedObserver>,
-    >,
+    mut observed_generators: Query<(&mut Generator<C>, Option<&VoidCells>), With<QueuedObserver>>,
 ) {
     let Some(entity) = active_generation.0 else {
         return;
@@ -362,7 +355,6 @@ pub fn step_by_step_timed_update<C: CoordinateSystem>(
 /// [`GenerationResetEvent`] and [`CellsGeneratedEvent`], and updates the [`ErrorMarkers`].
 pub fn dequeue_generation_updates<C: CoordinateSystem>(
     mut commands: Commands,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut generators: Query<(
         Entity,
         &RegularGrid<C>,
@@ -391,8 +383,9 @@ pub fn dequeue_generation_updates<C: CoordinateSystem>(
         }
         if let Some(error_markers) = error_markers.as_mut() {
             if is_reinitialized {
-                let old_markers = error_markers.drain(..);
-                marker_events.write_batch(old_markers.map(MarkerDespawnEvent::Marker));
+                for marker in error_markers.drain(..) {
+                    commands.entity(marker).try_despawn();
+                }
             }
             let positions = failed_cells
                 .into_iter()
@@ -410,7 +403,7 @@ pub fn dequeue_generation_updates<C: CoordinateSystem>(
 }
 
 fn step_generation<C: CoordinateSystem>(
-    generator: &mut Generator<C, RegularGrid<C>>,
+    generator: &mut Generator<C>,
     entity: Entity,
     void_cells: Option<&VoidCells>,
     generation_control: &mut GenerationControl,

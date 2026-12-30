@@ -12,7 +12,6 @@ use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::hierarchy::{ChildOf, Children};
-use bevy::ecs::message::Messages;
 use bevy::ecs::query::With;
 use bevy::ecs::resource::Resource;
 use bevy::ecs::system::{Query, ResMut};
@@ -30,9 +29,7 @@ use bevy::transform::components::Transform;
 use bevy::transform::{TransformPlugin, TransformSystems};
 use bevy::ui::widget::Text;
 use bevy::ui::UiSystems;
-use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::{
-    self, GridMarker, MarkerDespawnEvent,
-};
+use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::markers::{self, GridMarker};
 use bevy_ghx_proc_gen::bevy_ghx_grid::debug_plugin::view::{
     DebugGridView, DebugGridView2dBundle, DebugGridView3dBundle,
 };
@@ -57,16 +54,14 @@ use bevy_ghx_proc_gen::proc_gen::generator::socket::{
 use bevy_ghx_proc_gen::proc_gen::generator::{Generator, RngMode};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid::GridIndex;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid::CellIndex;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::layout::GridLayout;
-use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridPosition;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::CellPosition;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
 use bevy_ghx_proc_gen::{
     CellsGeneratedEvent, CursorTarget, GenerationResetEvent, GridCell, VoidCells,
 };
-
-type GridGenerator<C> = Generator<C, RegularGrid<C>>;
 
 const CELL_SIZE: Vec3 = Vec3::new(2.0, 1.0, 2.0);
 const FRAME: Duration = Duration::from_millis(100);
@@ -123,14 +118,13 @@ fn new_app_with<M>(debug_plugins: impl Plugins<M>) -> App {
         .add_systems(PreUpdate, touch::touch_screen_input_system)
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
-        .init_resource::<TextIterScratch>()
-        .add_message::<MarkerDespawnEvent>();
+        .init_resource::<TextIterScratch>();
     app.update();
     app
 }
 
 /// Creates two models that fit everywhere.
-fn hex_3d_generator(grid: &RegularGrid<Hex3D>) -> GridGenerator<Hex3D> {
+fn hex_3d_generator(grid: &RegularGrid<Hex3D>) -> Generator<Hex3D> {
     let mut sockets = SocketCollection::new();
     let socket = sockets.create();
     sockets.add_connection(socket, [socket]);
@@ -187,7 +181,7 @@ fn frame(app: &mut App, held_keys: &[KeyCode], new_keys: &[KeyCode]) {
     app.update();
 }
 
-fn selected(app: &mut App) -> Option<(Entity, GridPosition)> {
+fn selected(app: &mut App) -> Option<(Entity, CellPosition)> {
     let world = app.world_mut();
     let mut query = world.query_filtered::<&Cursor, With<SelectCursor>>();
     let cell = query.single(world).unwrap().0?;
@@ -195,22 +189,22 @@ fn selected(app: &mut App) -> Option<(Entity, GridPosition)> {
     Some((cell.grid, cell.position))
 }
 
-fn targets(app: &mut App) -> Vec<(Entity, GridIndex)> {
+fn targets(app: &mut App) -> Vec<(Entity, CellIndex)> {
     let world = app.world_mut();
     let mut query = world.query_filtered::<(Entity, &GridCell), With<CursorTarget>>();
     let cells = query.iter(world).map(|(entity, cell)| (entity, cell.0));
     cells.collect()
 }
 
-fn target_cells(app: &mut App) -> Vec<GridIndex> {
-    let mut cells: Vec<GridIndex> = targets(app).iter().map(|target| target.1).collect();
+fn target_cells(app: &mut App) -> Vec<usize> {
+    let mut cells: Vec<usize> = targets(app).iter().map(|(_, cell)| cell.get()).collect();
     cells.sort_unstable();
     cells
 }
 
-fn target_on(app: &mut App, index: GridIndex) -> Entity {
+fn target_on(app: &mut App, index: usize) -> Entity {
     let mut targets = targets(app).into_iter();
-    targets.find(|target| target.1 == index).unwrap().0
+    targets.find(|(_, cell)| cell.get() == index).unwrap().0
 }
 
 #[test]
@@ -253,21 +247,17 @@ fn a_cursor_that_moves_removes_its_marker() {
         let mut query = world.query_filtered::<&Cursor, With<SelectCursor>>();
         query.single(world).unwrap().0.unwrap().marker
     };
-    let removed = |app: &mut App| -> Vec<MarkerDespawnEvent> {
-        let mut messages = app
-            .world_mut()
-            .resource_mut::<Messages<MarkerDespawnEvent>>();
-        messages.drain().collect()
-    };
+    let exists = |app: &App, marker: Entity| app.world().get_entity(marker).is_ok();
 
     frame(&mut app, &[KeyCode::KeyX], &[KeyCode::ArrowRight]);
-    assert_eq!(removed(&mut app), []);
     let first = marker(&mut app);
+    assert!(exists(&app, first));
     frame(&mut app, &[KeyCode::KeyX], &[KeyCode::ArrowRight]);
-    assert_eq!(removed(&mut app), [MarkerDespawnEvent::Marker(first)]);
+    assert!(!exists(&app, first));
     let second = marker(&mut app);
+    assert!(exists(&app, second));
     frame(&mut app, &[], &[KeyCode::Escape]);
-    assert_eq!(removed(&mut app), [MarkerDespawnEvent::Marker(second)]);
+    assert!(!exists(&app, second));
 }
 
 #[test]
@@ -335,12 +325,12 @@ fn square_and_hex_grids_share_the_keyboard_and_the_selection() {
     for _ in 0..4 {
         frame(&mut app, &[], &[KeyCode::Tab]);
         let (grid, position) = selected(&mut app).unwrap();
-        assert_eq!(position, GridPosition::default());
+        assert_eq!(position, CellPosition::default());
         chosen.push(grid);
 
         // The selection moves by one cell, and all the targets are on its grid.
         frame(&mut app, &[KeyCode::KeyX], &[KeyCode::ArrowRight]);
-        let position = GridPosition::new(1, 0, 0);
+        let position = CellPosition::new(1, 0, 0);
         assert_eq!(selected(&mut app), Some((grid, position)));
         let targets = targets(&mut app);
         let count = if grid == hex { 5 } else { 7 };
@@ -386,7 +376,7 @@ fn a_removed_generator_makes_room_for_the_next_one() {
 
     // A generator that is replaced keeps its selection.
     let mut entity = app.world_mut().entity_mut(first);
-    entity.remove::<GridGenerator<Hex3D>>();
+    entity.remove::<Generator<Hex3D>>();
     entity.insert(hex_3d_generator(&grid));
     frame(&mut app, &[], &[]);
     assert_eq!(active(&app), Some(first));
@@ -394,7 +384,7 @@ fn a_removed_generator_makes_room_for_the_next_one() {
 
     let second = add_hex_3d(&mut app, &grid);
     let mut entity = app.world_mut().entity_mut(first);
-    entity.remove::<(GridGenerator<Hex3D>, RegularGrid<Hex3D>)>();
+    entity.remove::<(Generator<Hex3D>, RegularGrid<Hex3D>)>();
     frame(&mut app, &[], &[]);
     assert_eq!(active(&app), Some(second));
     assert_eq!(selected(&mut app), None);
@@ -413,9 +403,7 @@ fn tab_skips_an_entity_that_lost_its_generator_or_its_grid() {
     let [complete, no_generator, no_grid] = [(); 3].map(|()| add_hex_3d(&mut app, &grid));
     app.update();
     let world = app.world_mut();
-    world
-        .entity_mut(no_generator)
-        .remove::<GridGenerator<Hex3D>>();
+    world.entity_mut(no_generator).remove::<Generator<Hex3D>>();
     world.entity_mut(no_grid).remove::<RegularGrid<Hex3D>>();
     for _ in 0..3 {
         frame(&mut app, &[], &[KeyCode::Tab]);
@@ -432,7 +420,7 @@ fn without_a_selection_the_keyboard_selects_a_cell_of_the_active_grid() {
         frame(&mut app, &[], &[KeyCode::Escape]);
         app.insert_resource(ActiveGeneration(Some(active)));
         frame(&mut app, &[KeyCode::KeyX], &[KeyCode::ArrowRight]);
-        let first_cell = GridPosition::default();
+        let first_cell = CellPosition::default();
         assert_eq!(selected(&mut app), Some((active, first_cell)));
         assert_eq!(app.world().resource::<ActiveGeneration>().0, Some(active));
     }
@@ -590,9 +578,9 @@ fn a_cursor_knows_the_models_of_its_cell() {
     // The first model has 6 rotations.
     assert_eq!(info(&mut app), (2, 7));
 
-    let generator = |app: &mut App, run: fn(&mut GridGenerator<Hex3D>)| {
+    let generator = |app: &mut App, run: fn(&mut Generator<Hex3D>)| {
         let world = app.world_mut();
-        run(&mut world.get_mut::<GridGenerator<Hex3D>>(entity).unwrap());
+        run(&mut world.get_mut::<Generator<Hex3D>>(entity).unwrap());
     };
     generator(&mut app, |generator| {
         generator.generate_grid().unwrap();
@@ -619,13 +607,13 @@ fn the_3d_targets_are_a_line_and_the_plane_across_it() {
             frame(&mut app, &[axis], &[KeyCode::ArrowRight]);
         }
     }
-    let from = GridPosition::new(1, 1, 3);
+    let from = CellPosition::new(1, 1, 3);
     assert_eq!(selected(&mut app), Some((entity, from)));
 
-    let expected = |is_target: &dyn Fn(GridPosition) -> bool| {
+    let expected = |is_target: &dyn Fn(CellPosition) -> bool| {
         let cells = grid.indexes();
         let cells = cells.filter(|&index| is_target(grid.pos_from_index(index).unwrap()));
-        cells.collect::<Vec<_>>()
+        cells.map(CellIndex::get).collect::<Vec<_>>()
     };
     let (x, y, z) = (from.x, from.y, from.z);
     let on_axes = [
@@ -829,8 +817,8 @@ fn the_editor_only_paints_on_an_unfinished_grid() {
     assert!(!paint_frame(&mut app, Some(first), Some(first)), "no brush");
 
     let world = app.world_mut();
-    let generator = world.get::<GridGenerator<Hex3D>>(entity).unwrap();
-    let models = generator.model_variations_on(0);
+    let generator = world.get::<Generator<Hex3D>>(entity).unwrap();
+    let models = generator.model_variations_on(CellIndex::new(0));
     let brush = ModelBrush {
         info: models[1].info.clone(),
         instance: ModelInstance {
@@ -839,9 +827,9 @@ fn the_editor_only_paints_on_an_unfinished_grid() {
         },
     };
     world.resource_mut::<EditorContext>().model_brush = Some(brush);
-    let remaining = |app: &App, cell| {
-        let generator = app.world().get::<GridGenerator<Hex3D>>(entity).unwrap();
-        generator.model_variations_on(cell)
+    let remaining = |app: &App, index| {
+        let generator = app.world().get::<Generator<Hex3D>>(entity).unwrap();
+        generator.model_variations_on(CellIndex::new(index))
     };
 
     assert!(!paint_frame(&mut app, None, Some(second)), "no click");
@@ -853,20 +841,14 @@ fn the_editor_only_paints_on_an_unfinished_grid() {
     assert_eq!(model.index, models[1].index);
     assert_eq!(remaining(&app, 0).len(), 2);
 
-    let mut generator = app
-        .world_mut()
-        .get_mut::<GridGenerator<Hex3D>>(entity)
-        .unwrap();
+    let mut generator = app.world_mut().get_mut::<Generator<Hex3D>>(entity).unwrap();
     generator.generate_grid().unwrap();
     assert_eq!(generator.cells_left(), 0);
     let first = target_on(&mut app, 0);
     assert!(!paint_frame(&mut app, Some(first), Some(first)), "finished");
 
     // The painted model is still there when the generation starts again.
-    let mut generator = app
-        .world_mut()
-        .get_mut::<GridGenerator<Hex3D>>(entity)
-        .unwrap();
+    let mut generator = app.world_mut().get_mut::<Generator<Hex3D>>(entity).unwrap();
     generator.reinitialize();
     assert_eq!(remaining(&app, 1).len(), 1);
     // The last click selected another cell, so the targets change.
@@ -943,10 +925,7 @@ fn cells_left_after_a_step(seed: u64, void_models: &[usize], skip_void_cells: bo
     control.skip_void_cells = skip_void_cells;
     app.update();
     frame(&mut app, &[], &[KeyCode::ArrowDown]);
-    let generator = app
-        .world()
-        .get::<GridGenerator<Cartesian2D>>(entity)
-        .unwrap();
+    let generator = app.world().get::<Generator<Cartesian2D>>(entity).unwrap();
     generator.cells_left()
 }
 

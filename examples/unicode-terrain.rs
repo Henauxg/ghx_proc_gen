@@ -101,10 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn print_grid(
-    data: &GridData<Cartesian2D, Option<ModelInstance>, RegularGrid<Cartesian2D>>,
-    icons: &[&str],
-) {
+fn print_grid(data: &GridData<Cartesian2D, Option<ModelInstance>>, icons: &[&str]) {
     // Row 0 is at the bottom.
     for y in (0..data.grid().size_y()).rev() {
         for x in 0..data.grid().size_x() {

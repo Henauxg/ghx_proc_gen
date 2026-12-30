@@ -20,7 +20,7 @@ use bevy_ghx_proc_gen::proc_gen::generator::socket::{
 };
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid::GridIndex;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid::CellIndex;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::layout::HexTop;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridDelta;
@@ -126,8 +126,8 @@ fn centred() -> ModelAsset<Empty> {
 }
 
 /// Returns where the assets of each cell of a generator are.
-fn spawned(app: &mut App, generator: Entity) -> BTreeMap<GridIndex, Vec<Vec3>> {
-    let mut cells: BTreeMap<GridIndex, Vec<Vec3>> = BTreeMap::new();
+fn spawned(app: &mut App, generator: Entity) -> BTreeMap<CellIndex, Vec<Vec3>> {
+    let mut cells: BTreeMap<CellIndex, Vec<Vec3>> = BTreeMap::new();
     let world = app.world_mut();
     let mut query = world.query::<(&GridCell, &ChildOf, &Transform, &FromSpawnCommands)>();
     for (&GridCell(index), parent, transform, _) in query.iter(world) {
@@ -191,10 +191,11 @@ fn odd_rows_of_hexes_are_shifted() {
     let cells = spawned(&mut app, generator);
     assert_eq!(cells.len(), 9);
     // The rows are 3/4 of a cell apart.
-    assert_close(cells[&0][0], Vec3::new(1.0, 2.0, 5.0));
-    assert_close(cells[&0][1], Vec3::new(2.0, 5.0, 5.0));
-    assert_close(cells[&3][0], Vec3::new(2.0, 5.0, 5.0));
-    assert_close(cells[&3][1], Vec3::new(3.0, 8.0, 5.0));
+    let [first_row, second_row] = [0, 3].map(|index| &cells[&CellIndex::new(index)]);
+    assert_close(first_row[0], Vec3::new(1.0, 2.0, 5.0));
+    assert_close(first_row[1], Vec3::new(2.0, 5.0, 5.0));
+    assert_close(second_row[0], Vec3::new(2.0, 5.0, 5.0));
+    assert_close(second_row[1], Vec3::new(3.0, 8.0, 5.0));
 }
 
 #[test]
@@ -209,10 +210,11 @@ fn a_flat_top_turns_the_grid() {
     let cells = spawned(&mut app, generator);
     // A row of the grid follows Z, where a cell is 10 long. The next row is 3/4 of a cell further
     // on X, where a cell is 2 long.
-    let along_row = cells[&1][0] - cells[&0][0];
+    let [first, next_in_row, next_row] = [0, 1, 3].map(|index| cells[&CellIndex::new(index)][0]);
+    let along_row = next_in_row - first;
     assert_close(along_row.abs(), Vec3::new(0.0, 0.0, 10.0));
-    let next_row = cells[&3][0] - cells[&0][0];
-    assert_close(next_row.abs(), Vec3::new(1.5, 0.0, 5.0));
+    let across_rows = next_row - first;
+    assert_close(across_rows.abs(), Vec3::new(1.5, 0.0, 5.0));
 }
 
 #[test]

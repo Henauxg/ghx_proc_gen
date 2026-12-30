@@ -11,7 +11,8 @@ use bitvec::slice::BitSlice;
 use bitvec::vec::BitVec;
 use crossbeam_channel::Sender;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::{Grid, GridIndex};
+use ghx_grid::direction::DirectionIndex;
+use ghx_grid::grid::{CellIndex, Grid};
 use ghx_grid::grid_data::GridData;
 use ndarray::{Array, Ix3};
 use rand::distributions::WeightedIndex;
@@ -33,7 +34,7 @@ pub(super) type Collector<'cells> = Option<&'cells mut Vec<GeneratedCell>>;
 /// A cell that must have a given model.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct InitialCell {
-    pub(super) cell_index: GridIndex,
+    pub(super) cell_index: CellIndex,
     pub(super) model: ModelVariantIndex,
 }
 
@@ -47,7 +48,7 @@ pub(super) enum SolverStatus {
 /// A model that was removed from a cell.
 #[derive(Debug)]
 struct Removal {
-    cell_index: GridIndex,
+    cell_index: CellIndex,
     model: ModelVariantIndex,
 }
 
@@ -137,10 +138,10 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     /// Returns the models that still fit on a cell, or none if the cell does not exist.
     pub(super) fn possible_models(
         &self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
     ) -> impl Iterator<Item = ModelVariantIndex> + '_ {
         let models_count = self.rules.models_count();
-        let start = cell_index.saturating_mul(models_count);
+        let start = cell_index.get().saturating_mul(models_count);
         let models = self
             .possible_models
             .get(start..start.saturating_add(models_count));
@@ -150,16 +151,16 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
 
     /// Returns the first model that still fits on a cell. Only a cell of a failed generation has
     /// none.
-    fn first_possible_model(&self, cell_index: GridIndex) -> ModelVariantIndex {
+    fn first_possible_model(&self, cell_index: CellIndex) -> ModelVariantIndex {
         self.possible_models(cell_index)
             .next()
             .unwrap_or(ModelVariantIndex::new(0))
     }
 
-    fn is_possible(&self, cell_index: GridIndex, model: ModelVariantIndex) -> bool {
+    fn is_possible(&self, cell_index: CellIndex, model: ModelVariantIndex) -> bool {
         let bit = self
             .possible_models
-            .get(cell_index * self.rules.models_count() + model.get());
+            .get(cell_index.get() * self.rules.models_count() + model.get());
         bit.is_some_and(|bit| *bit)
     }
 
@@ -233,7 +234,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         debug!("Counting the supports");
 
         if self.rules.models_count() == 1 {
-            for cell_index in 0..self.grid.cell_count() {
+            for cell_index in (0..self.grid.cell_count()).map(CellIndex::new) {
                 self.mark_generated(cell_index, ModelVariantIndex::new(0), collector);
             }
         }
@@ -245,7 +246,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
 
     fn count_supports(&mut self, collector: &mut Collector<'_>) -> Result<(), GeneratorError> {
         let mut neighbours = vec![None; self.grid.directions_count()];
-        for cell_index in 0..self.grid.cell_count() {
+        for cell_index in (0..self.grid.cell_count()).map(CellIndex::new) {
             self.grid
                 .neighbours_by_direction(cell_index, &mut neighbours);
             for model in (0..self.rules.models_count()).map(ModelVariantIndex::new) {
@@ -257,23 +258,23 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
 
     fn count_model_supports(
         &mut self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
         model: ModelVariantIndex,
-        neighbours: &[Option<GridIndex>],
+        neighbours: &[Option<CellIndex>],
         collector: &mut Collector<'_>,
     ) -> Result<(), GeneratorError> {
         use ghx_grid::direction::GridDirection;
 
         for &direction in self.grid.coord_system().directions() {
             // The models of the neighbour behind the cell support it from `direction`.
-            let behind: usize = direction.opposite().into();
-            let has_neighbour = neighbours.get(behind).is_some_and(Option::is_some);
+            let behind = direction.opposite().index();
+            let has_neighbour = neighbours.get(behind.get()).is_some_and(Option::is_some);
             let supports = if has_neighbour {
                 self.rules.allowed_models(model, behind).len()
             } else {
                 0
             };
-            *self.supports_mut(cell_index, model, direction.into()) = supports;
+            *self.supports_mut(cell_index, model, direction.index()) = supports;
             if has_neighbour && supports == 0 {
                 return self.remove_model(cell_index, model, collector);
             }
@@ -334,7 +335,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         if model.get() >= self.rules.models_count() {
             return Err(CellSetError::InvalidModelIndex(model));
         }
-        let Some(&possible_models_count) = self.possible_models_counts.get(cell_index) else {
+        let Some(&possible_models_count) = self.possible_models_counts.get(cell_index.get()) else {
             return Err(CellSetError::InvalidCellIndex(cell_index));
         };
         if !self.is_possible(cell_index, model) {
@@ -369,7 +370,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     }
 
     /// Chooses one of the models that still fit on a cell.
-    fn choose_model(&mut self, cell_index: GridIndex) -> Option<ModelVariantIndex> {
+    fn choose_model(&mut self, cell_index: CellIndex) -> Option<ModelVariantIndex> {
         use rand::distributions::Distribution;
 
         match self.model_selection_heuristic {
@@ -386,7 +387,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     /// the other cells.
     fn select(
         &mut self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
         model: ModelVariantIndex,
         collector: &mut Collector<'_>,
     ) -> Result<GenerationStatus, GeneratorError> {
@@ -408,17 +409,17 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         clippy::indexing_slicing,
         reason = "there is a count for each cell of the grid"
     )]
-    fn remove_other_models(&mut self, cell_index: GridIndex, selected: ModelVariantIndex) {
+    fn remove_other_models(&mut self, cell_index: CellIndex, selected: ModelVariantIndex) {
         let models_count = self.rules.models_count();
         for model in (0..models_count).map(ModelVariantIndex::new) {
             if model != selected && self.is_possible(cell_index, model) {
                 self.clear_supports(cell_index, model);
                 self.possible_models
-                    .set(cell_index * models_count + model.get(), false);
+                    .set(cell_index.get() * models_count + model.get(), false);
                 self.removals.push(Removal { cell_index, model });
             }
         }
-        self.possible_models_counts[cell_index] = 1;
+        self.possible_models_counts[cell_index.get()] = 1;
     }
 
     /// Removes a model that still fits on a cell.
@@ -428,15 +429,17 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     )]
     fn remove_model(
         &mut self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
         model: ModelVariantIndex,
         collector: &mut Collector<'_>,
     ) -> Result<(), GeneratorError> {
         self.clear_supports(cell_index, model);
-        self.possible_models
-            .set(cell_index * self.rules.models_count() + model.get(), false);
+        self.possible_models.set(
+            cell_index.get() * self.rules.models_count() + model.get(),
+            false,
+        );
         self.cell_selector.remove_model(cell_index, model);
-        let models_left = &mut self.possible_models_counts[cell_index];
+        let models_left = &mut self.possible_models_counts[cell_index.get()];
         *models_left -= 1;
         let models_left = *models_left;
 
@@ -473,15 +476,15 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     )]
     fn supports_mut(
         &mut self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
         model: ModelVariantIndex,
-        direction: usize,
+        direction: DirectionIndex,
     ) -> &mut usize {
-        &mut self.supports[(cell_index, model.get(), direction)]
+        &mut self.supports[(cell_index.get(), model.get(), direction.get())]
     }
 
-    fn clear_supports(&mut self, cell_index: GridIndex, model: ModelVariantIndex) {
-        for direction in 0..self.grid.directions_count() {
+    fn clear_supports(&mut self, cell_index: CellIndex, model: ModelVariantIndex) {
+        for direction in (0..self.grid.directions_count()).map(DirectionIndex::new) {
             *self.supports_mut(cell_index, model, direction) = 0;
         }
     }
@@ -499,6 +502,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
                 let Some(neighbour) = neighbour else {
                     continue;
                 };
+                let direction = DirectionIndex::new(direction);
                 for &model in rules.allowed_models(removal.model, direction) {
                     let supports = self.supports_mut(neighbour, model, direction);
                     // It is already 0 if the model was removed.
@@ -543,7 +547,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     /// Records that a cell got its model, and tells the observers and the collector.
     fn mark_generated(
         &mut self,
-        cell_index: GridIndex,
+        cell_index: CellIndex,
         model: ModelVariantIndex,
         collector: &mut Collector<'_>,
     ) {

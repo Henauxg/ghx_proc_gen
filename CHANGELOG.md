@@ -1,5 +1,30 @@
 # Changelog
 
+## Version 0.12.0 (not released)
+
+### All crates
+
+- Updated `ghx_grid` to 0.12, which renames `GridIndex` to `CellIndex` and `GridPosition` to `CellPosition`, and where the indexes of cells, directions and rotations are types of their own. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/ghx_grid/CHANGELOG.md) explains how to update
+- The index of a cell is a type of its own instead of another name for `usize`. Create one with `CellIndex::new(4)`, and get its number with `index.get()`. The type changes in:
+  - `GeneratedCell`, `GeneratorError`, `GenerationUpdate::Failed` and `CellSetError`
+  - the methods of the generator, `GeneratorBuilder::with_initial_cells` and `GeneratorBuilder::with_initial_cells_raw`
+  - the grids that `generate_grid`, `to_grid_data` and `QueuedStatefulObserver::grid_data` return: replace `grid[0]` with `grid[CellIndex::new(0)]`
+  - `GridCell` and the argument `cell_index` of `spawn_cell`, in `bevy_ghx_proc_gen`
+  - `TargetedCell::index`, `ActiveCursorTargets::from_cell` and the argument `cell_index` of `spawn_marker_and_create_cursor`, in the debug plugin
+
+#### ghx-proc-gen
+
+##### Changed
+
+- The type of the grid in `Generator` and `QueuedStatefulObserver` is `RegularGrid` by default, as in `GridData`: `Generator<Cartesian2D>` is the same type as `Generator<Cartesian2D, RegularGrid<Cartesian2D>>`. Code that names the grid still compiles
+
+#### bevy-ghx-proc-gen
+
+##### Changed
+
+- Updated `bevy_ghx_grid` to 0.12, which no longer has the message `MarkerDespawnEvent`. Its [changelog](https://github.com/Henauxg/ghx_grid/blob/main/crates/bevy_ghx_grid/CHANGELOG.md) explains how to replace it
+- The systems of the debug plugin that remove markers use commands instead of this message, so their parameters change. If you add `picking_update_cursors_position` yourself, run it after `dequeue_generation_updates`
+
 ## Version 0.11.0 (2026-12-29)
 
 This version generates hex grids, in 2D and 3D. It renames many items, without deprecated aliases. With the same seed, a square grid gets the same models as in version 0.10, except where a fix below changes the result.

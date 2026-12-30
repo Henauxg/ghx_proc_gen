@@ -1,7 +1,7 @@
 //! How the generator chooses the next cell.
 
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use rand::rngs::StdRng;
 use rand::Rng;
 
@@ -102,9 +102,9 @@ impl CellEntropies {
         }
     }
 
-    fn remove_model(&mut self, cell_index: GridIndex, model: ModelVariantIndex) {
+    fn remove_model(&mut self, cell_index: CellIndex, model: ModelVariantIndex) {
         let model = self.models.get(model.get());
-        if let (Some(cell), Some(model)) = (self.cells.get_mut(cell_index), model) {
+        if let (Some(cell), Some(model)) = (self.cells.get_mut(cell_index.get()), model) {
             *cell = CellEntropy::new(
                 cell.weight_sum - model.weight,
                 cell.weight_log_weight_sum - model.weight_log_weight,
@@ -136,7 +136,7 @@ impl CellSelector {
     }
 
     /// Records that a model does not fit any more on a cell.
-    pub(super) fn remove_model(&mut self, cell_index: GridIndex, model: ModelVariantIndex) {
+    pub(super) fn remove_model(&mut self, cell_index: CellIndex, model: ModelVariantIndex) {
         if let Self::MinimumEntropy(entropies) = self {
             entropies.remove_model(cell_index, model);
         }
@@ -147,7 +147,7 @@ impl CellSelector {
         &self,
         possible_models_counts: &[usize],
         rng: &mut StdRng,
-    ) -> Option<GridIndex> {
+    ) -> Option<CellIndex> {
         match self {
             Self::MinimumRemainingValue => {
                 select_minimum_remaining_value(possible_models_counts, rng)
@@ -156,10 +156,12 @@ impl CellSelector {
                 select_minimum_entropy(possible_models_counts, &entropies.cells, rng)
             }
             Self::Random => {
-                let candidates: Vec<GridIndex> = possible_models_counts
+                let candidates: Vec<CellIndex> = possible_models_counts
                     .iter()
                     .enumerate()
-                    .filter_map(|(cell_index, &count)| (count > 1).then_some(cell_index))
+                    .filter_map(|(cell_index, &count)| {
+                        (count > 1).then_some(CellIndex::new(cell_index))
+                    })
                     .collect();
                 if candidates.is_empty() {
                     return None;
@@ -173,7 +175,7 @@ impl CellSelector {
 fn select_minimum_remaining_value(
     possible_models_counts: &[usize],
     rng: &mut StdRng,
-) -> Option<GridIndex> {
+) -> Option<CellIndex> {
     let mut min = f32::MAX;
     let mut selected = None;
     for (cell_index, &count) in possible_models_counts.iter().enumerate() {
@@ -181,7 +183,7 @@ fn select_minimum_remaining_value(
             let value = count as f32 + MAX_NOISE * rng.gen::<f32>();
             if value < min {
                 min = value;
-                selected = Some(cell_index);
+                selected = Some(CellIndex::new(cell_index));
             }
         }
     }
@@ -192,7 +194,7 @@ fn select_minimum_entropy(
     possible_models_counts: &[usize],
     cells: &[CellEntropy],
     rng: &mut StdRng,
-) -> Option<GridIndex> {
+) -> Option<CellIndex> {
     let mut min = f32::MAX;
     let mut selected = None;
     let counted_cells = possible_models_counts.iter().zip(cells);
@@ -201,7 +203,7 @@ fn select_minimum_entropy(
             let value = cell.entropy + MAX_NOISE * rng.gen::<f32>();
             if value < min {
                 min = value;
-                selected = Some(cell_index);
+                selected = Some(CellIndex::new(cell_index));
             }
         }
     }

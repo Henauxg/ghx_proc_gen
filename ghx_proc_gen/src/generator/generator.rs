@@ -7,8 +7,9 @@ use std::sync::Arc;
 use bevy::ecs::component::Component;
 use crossbeam_channel::Receiver;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::{CellRef, Grid, GridIndex};
+use ghx_grid::grid::{CellIndex, CellRef, Grid};
 use ghx_grid::grid_data::GridData;
+use ghx_grid::regular_grid::RegularGrid;
 use ghx_grid::rotation::GridRotation;
 
 use super::builder::GeneratorSettings;
@@ -66,7 +67,7 @@ pub enum Persistence {
 #[non_exhaustive]
 pub struct GeneratedCell {
     /// The index of the cell in the grid.
-    pub cell_index: GridIndex,
+    pub cell_index: CellIndex,
     /// The model.
     pub model_instance: ModelInstance,
 }
@@ -88,9 +89,11 @@ pub struct GenerationInfo {
 /// After each choice, the generator removes the models that do not fit any more on the other cells.
 /// If only one model still fits on a cell, the cell gets this model. If no model fits on a cell,
 /// the generation fails.
+///
+/// The type of the grid is [`RegularGrid`] if you leave it out.
 #[derive(Debug)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-pub struct Generator<C: CoordinateSystem, G: Grid<C>> {
+pub struct Generator<C: CoordinateSystem, G: Grid<C> = RegularGrid<C>> {
     max_retry_count: u32,
     initial_cells: Vec<InitialCell>,
     solver: Solver<C, G>,
@@ -297,7 +300,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Generator<C, G> {
     }
 
     /// Returns the models that still fit on a cell. There are none if the cell does not exist.
-    pub fn models_on(&self, cell_index: GridIndex) -> impl Iterator<Item = ModelInstance> + '_ {
+    pub fn models_on(&self, cell_index: CellIndex) -> impl Iterator<Item = ModelInstance> + '_ {
         self.solver
             .possible_models(cell_index)
             .map(|model| self.rules().instance(model))
@@ -306,7 +309,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Generator<C, G> {
     /// Returns the models that still fit on a cell, with the rotations of a model grouped together.
     /// There are none if the cell does not exist.
     #[must_use]
-    pub fn model_variations_on(&self, cell_index: GridIndex) -> Vec<ModelVariations> {
+    pub fn model_variations_on(&self, cell_index: CellIndex) -> Vec<ModelVariations> {
         let mut variations: Vec<ModelVariations> = Vec::new();
         for variant in self.solver.possible_models(cell_index) {
             let model = self.rules().instance(variant);

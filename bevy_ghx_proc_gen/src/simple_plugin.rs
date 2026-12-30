@@ -12,7 +12,6 @@ use bevy::log::{info, warn};
 use bevy::platform::collections::HashSet;
 use ghx_proc_gen::generator::Generator;
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 use crate::assets::BundleInserter;
 use crate::events::GridGeneratedEvent;
@@ -69,7 +68,7 @@ pub struct PendingGenerations {
 /// Adds each new generator to the [`PendingGenerations`].
 pub fn register_new_generations<C: CoordinateSystem>(
     mut pending_generations: ResMut<PendingGenerations>,
-    new_generations: Query<Entity, Added<Generator<C, RegularGrid<C>>>>,
+    new_generations: Query<Entity, Added<Generator<C>>>,
 ) {
     pending_generations.pendings.extend(&new_generations);
 }
@@ -78,7 +77,7 @@ pub fn register_new_generations<C: CoordinateSystem>(
 pub fn generate_and_spawn<C: CoordinateSystem>(
     mut commands: Commands,
     mut pending_generations: ResMut<PendingGenerations>,
-    mut generators: Query<&mut Generator<C, RegularGrid<C>>>,
+    mut generators: Query<&mut Generator<C>>,
 ) {
     pending_generations.pendings.retain(|&entity| {
         let Ok(mut generator) = generators.get_mut(entity) else {

@@ -1,6 +1,6 @@
 //! The errors of this crate.
 
-use ghx_grid::grid::GridIndex;
+use ghx_grid::grid::CellIndex;
 use ghx_grid::rotation::GridRotation;
 use thiserror::Error;
 
@@ -12,7 +12,7 @@ use crate::generator::model::{ModelIndex, ModelVariantIndex};
 #[non_exhaustive]
 pub struct GeneratorError {
     /// The cell on which no model fits.
-    pub cell_index: GridIndex,
+    pub cell_index: CellIndex,
 }
 
 /// The error of a [`RulesBuilder`](crate::generator::rules::RulesBuilder).
@@ -43,7 +43,7 @@ pub enum CellSetError {
     },
     /// The grid has no cell with this index.
     #[error("the grid has no cell with the index {0}")]
-    InvalidCellIndex(GridIndex),
+    InvalidCellIndex(CellIndex),
     /// A position is outside the grid.
     #[error("the position of the cell is outside the grid")]
     OutsideGrid,
@@ -53,7 +53,7 @@ pub enum CellSetError {
         /// The index of the model variant.
         model: ModelVariantIndex,
         /// The index of the cell.
-        cell_index: GridIndex,
+        cell_index: CellIndex,
     },
     /// The model fits on the cell, but then no model fits on another one.
     #[error(transparent)]

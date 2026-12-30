@@ -112,6 +112,7 @@ Compatibility with Bevy versions:
 
 | ghx_proc_gen | bevy_ghx_proc_gen | bevy |
 | :----------- | :---------------- | :--- |
+| 0.12         | 0.12              | 0.20 |
 | 0.11         | 0.11              | 0.20 |
 | 0.10         | 0.10              | 0.20 |
 | 0.9          | 0.9               | 0.19 |

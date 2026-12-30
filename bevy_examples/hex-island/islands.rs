@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::hex::coordinates::Hex3D;
-use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::GridPosition;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::CellPosition;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 use rand::Rng;
@@ -29,7 +29,7 @@ const _: () = assert!(
 
 /// An island before the generation: a mountain in the middle, and hills around it.
 pub struct Island {
-    pub middle: GridPosition,
+    pub middle: CellPosition,
     pub radius: u32,
 }
 
@@ -42,7 +42,7 @@ pub fn choose_islands(grid: &RegularGrid<Hex3D>, random: &mut impl Rng) -> Vec<I
         }
         let radius = random.gen_range(RADII);
         let margin = radius + STEPS_TO_DEEP_SEA;
-        let middle = GridPosition::new(
+        let middle = CellPosition::new(
             random.gen_range(margin..GRID_X - margin),
             0,
             random.gen_range(margin..GRID_Z - margin),
@@ -64,11 +64,8 @@ pub fn choose_sea(
     grid: &RegularGrid<Hex3D>,
     islands: &[Island],
     random: &mut impl Rng,
-) -> Vec<GridPosition> {
-    let cells = grid
-        .indexes()
-        .filter_map(|index| grid.pos_from_index(index));
-    cells
+) -> Vec<CellPosition> {
+    grid.positions()
         .filter(|&cell| {
             is_on_edge(cell)
                 || is_between_islands(grid, islands, cell)
@@ -81,7 +78,7 @@ pub fn choose_sea(
 ///
 /// These cells separate the islands. They are far enough from the hills, because
 /// [`choose_islands`] leaves the space for it.
-fn is_between_islands(grid: &RegularGrid<Hex3D>, islands: &[Island], cell: GridPosition) -> bool {
+fn is_between_islands(grid: &RegularGrid<Hex3D>, islands: &[Island], cell: CellPosition) -> bool {
     let mut distances: Vec<i64> = islands
         .iter()
         .map(|island| i64::from(grid.distance(cell, island.middle)) - i64::from(island.radius))
@@ -90,13 +87,13 @@ fn is_between_islands(grid: &RegularGrid<Hex3D>, islands: &[Island], cell: GridP
     matches!(distances.as_slice(), [closest, second, ..] if second - closest <= 1)
 }
 
-fn is_open_sea(grid: &RegularGrid<Hex3D>, islands: &[Island], cell: GridPosition) -> bool {
+fn is_open_sea(grid: &RegularGrid<Hex3D>, islands: &[Island], cell: CellPosition) -> bool {
     islands
         .iter()
         .all(|island| grid.distance(cell, island.middle) > island.radius + STEPS_TO_DEEP_SEA)
 }
 
-fn is_on_edge(cell: GridPosition) -> bool {
+fn is_on_edge(cell: CellPosition) -> bool {
     cell.x == 0 || cell.x == GRID_X - 1 || cell.z == 0 || cell.z == GRID_Z - 1
 }
 
@@ -111,9 +108,9 @@ mod tests {
     /// Returns the cells that can be reached from a cell without going through the sea.
     fn reach(
         grid: &RegularGrid<Hex3D>,
-        sea: &HashSet<GridPosition>,
-        start: GridPosition,
-    ) -> HashSet<GridPosition> {
+        sea: &HashSet<CellPosition>,
+        start: CellPosition,
+    ) -> HashSet<CellPosition> {
         use bevy_ghx_proc_gen::proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
 
         let mut reached = HashSet::from([start]);
@@ -140,7 +137,7 @@ mod tests {
             let mut random = StdRng::seed_from_u64(seed);
             let islands = choose_islands(&grid, &mut random);
             assert!(islands.len() > 1, "seed {seed}: no second island");
-            let sea: HashSet<GridPosition> = choose_sea(&grid, &islands, &mut random)
+            let sea: HashSet<CellPosition> = choose_sea(&grid, &islands, &mut random)
                 .into_iter()
                 .collect();
             for (x, z) in [
@@ -149,7 +146,7 @@ mod tests {
                 (0, GRID_Z - 1),
                 (GRID_X - 1, GRID_Z - 1),
             ] {
-                let corner = GridPosition::new(x, 0, z);
+                let corner = CellPosition::new(x, 0, z);
                 assert!(sea.contains(&corner), "seed {seed}: no sea in a corner");
             }
             for island in &islands {

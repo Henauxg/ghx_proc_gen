@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
-use ghx_grid::rotation::{GridRotation, Rotation};
+use ghx_grid::rotation::{GridRotation, Rotation, RotationIndex};
 
 use super::model::ModelTemplate;
 use super::rotation;
@@ -68,7 +68,7 @@ impl SocketCollection {
     pub fn create(&mut self) -> Socket {
         let socket = Socket {
             index: self.sockets_count,
-            rotation_index: 0,
+            rotation_index: RotationIndex::new(0),
         };
         self.sockets_count += 1;
         socket
@@ -254,12 +254,15 @@ pub struct Socket {
     index: u32,
     /// The rotation of the model, for a socket on the rotation axis. Otherwise, no rotation. It is
     /// an index in [`Rotation::ALL`], because a socket has no coordinate system.
-    rotation_index: usize,
+    rotation_index: RotationIndex,
 }
 
 impl Socket {
     pub(super) fn rotated<R: Rotation>(self, by: R) -> Self {
-        let rotation = R::ALL.get(self.rotation_index).copied().unwrap_or_default();
+        let rotation = R::ALL
+            .get(self.rotation_index.get())
+            .copied()
+            .unwrap_or_default();
         Self {
             rotation_index: rotation.rotated(by).index(),
             ..self

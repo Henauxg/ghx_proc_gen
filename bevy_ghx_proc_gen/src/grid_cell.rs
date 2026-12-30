@@ -9,11 +9,11 @@ use bevy::ecs::system::{Commands, Query, Res};
 use bevy::platform::collections::HashSet;
 use bevy::prelude::{Deref, DerefMut};
 use ghx_proc_gen::generator::model::ModelIndex;
-use ghx_proc_gen::ghx_grid::grid::GridIndex;
+use ghx_proc_gen::ghx_grid::grid::CellIndex;
 
 /// Marks an entity that was spawned for a cell of a grid. It contains the index of this cell.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GridCell(pub GridIndex);
+pub struct GridCell(pub CellIndex);
 
 /// Marks a cell that the debug plugin shows for a moment, so that the user can point at it.
 #[derive(Component, Clone, Copy, Debug)]

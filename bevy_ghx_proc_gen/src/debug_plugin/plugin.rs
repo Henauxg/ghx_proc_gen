@@ -67,7 +67,7 @@ pub struct DebugPluginConfig {
 ///
 /// Add one plugin for each coordinate system that you use. They share the settings of the first
 /// one. The app also needs the plugin [`GridDebugPlugin`] for each of these coordinate systems.
-/// Without any, this plugin panics.
+/// Without it, the grids, the cursors and the markers of failed cells are not visible.
 ///
 /// To change the keys or the start of the generation, insert the resources [`ProcGenKeyBindings`]
 /// and [`GenerationControl`](super::generation::GenerationControl).

@@ -12,10 +12,13 @@ use ghx_proc_gen::generator::socket::{SocketCollection, SocketsCartesian2D};
 use ghx_proc_gen::generator::{GenerationStatus, Generator, Persistence, RngMode};
 use ghx_proc_gen::ghx_grid::cartesian::coordinates::Cartesian2D;
 use ghx_proc_gen::ghx_grid::cartesian::rotation::CartesianRotation;
+use ghx_proc_gen::ghx_grid::grid::CellIndex;
 use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 use ghx_proc_gen::{CellSetError, GeneratorBuilderError};
 
-type SquareGenerator = Generator<Cartesian2D, RegularGrid<Cartesian2D>>;
+type SquareGenerator = Generator<Cartesian2D>;
+
+const FIRST_CELL: CellIndex = CellIndex::new(0);
 
 /// One model for each weight. Every model can touch every model.
 fn free_rules(weights: &[f32]) -> Rules<Cartesian2D> {
@@ -125,20 +128,25 @@ fn a_finished_generator_only_accepts_the_models_it_has() {
         CellSelectionHeuristic::MinimumRemainingValue,
     );
     let (_, grid) = generator.generate_grid().unwrap();
-    let model = variant(&grid[0]);
+    let model = variant(&grid[FIRST_CELL]);
     let other = ModelVariantIndex::new(1 - model.get());
     let missing = ModelVariantIndex::new(9);
+    let outside = CellIndex::new(100);
     for (cell, request, error) in [
         (
-            0,
+            FIRST_CELL,
             other,
             CellSetError::IllegalModel {
                 model: other,
-                cell_index: 0,
+                cell_index: FIRST_CELL,
             },
         ),
-        (100, model, CellSetError::InvalidCellIndex(100)),
-        (0, missing, CellSetError::InvalidModelIndex(missing)),
+        (outside, model, CellSetError::InvalidCellIndex(outside)),
+        (
+            FIRST_CELL,
+            missing,
+            CellSetError::InvalidModelIndex(missing),
+        ),
     ] {
         let result = generator.set_and_propagate(cell, request, Persistence::EveryGeneration);
         assert_eq!(result, Err(error));
@@ -148,12 +156,15 @@ fn a_finished_generator_only_accepts_the_models_it_has() {
 
     // This one decides every cell of the next generations.
     generator.generate().unwrap();
-    let model = variant(&generator.to_grid_data().unwrap()[0]);
-    let result = generator.set_and_propagate(0, model, Persistence::EveryGeneration);
+    let model = variant(&generator.to_grid_data().unwrap()[FIRST_CELL]);
+    let result = generator.set_and_propagate(FIRST_CELL, model, Persistence::EveryGeneration);
     assert_eq!(result, Ok(GenerationStatus::Done));
     for _ in 0..10 {
         assert_eq!(generator.reinitialize(), GenerationStatus::Done);
-        assert_eq!(variant(&generator.to_grid_data().unwrap()[0]), model);
+        assert_eq!(
+            variant(&generator.to_grid_data().unwrap()[FIRST_CELL]),
+            model
+        );
     }
 }
 
@@ -189,11 +200,11 @@ fn a_generation_completed_by_a_request_is_returned_once() {
         generator.reinitialize();
         let request_seed = generator.seed();
         assert_ne!(request_seed, seed);
-        let status = generator.set_and_propagate(0, model, Persistence::CurrentGeneration);
+        let status = generator.set_and_propagate(FIRST_CELL, model, Persistence::CurrentGeneration);
         assert_eq!(status, Ok(GenerationStatus::Done));
         let (info, grid) = generator.generate_grid().unwrap();
         assert_eq!((info.try_count, generator.seed()), (1, request_seed));
-        assert_eq!(variant(&grid[0]), model);
+        assert_eq!(variant(&grid[FIRST_CELL]), model);
         generator.generate().unwrap();
         assert_ne!(generator.seed(), request_seed);
     }
@@ -228,7 +239,7 @@ fn an_initial_grid_gives_its_models_to_the_cells() {
         .unwrap();
     let generated: Vec<_> = generated
         .iter()
-        .map(|cell| (cell.cell_index, cell.model_instance.model_index.get()))
+        .map(|cell| (cell.cell_index.get(), cell.model_instance.model_index.get()))
         .collect();
     assert_eq!(generated, [(3, 2), (4, 1)]);
 
@@ -267,7 +278,7 @@ fn the_rotations_of_a_model_are_grouped() {
         .unwrap();
     let mut generator = generator(rules, 2, CellSelectionHeuristic::MinimumRemainingValue);
     let texts = |generator: &SquareGenerator| -> Vec<String> {
-        let variations = generator.model_variations_on(0);
+        let variations = generator.model_variations_on(FIRST_CELL);
         variations.iter().map(ToString::to_string).collect()
     };
     let all = texts(&generator);
@@ -284,13 +295,13 @@ fn the_rotations_of_a_model_are_grouped() {
 
     let road = (ModelIndex::new(0), CartesianRotation::Rot270);
     generator
-        .set_and_propagate(0, road, Persistence::CurrentGeneration)
+        .set_and_propagate(FIRST_CELL, road, Persistence::CurrentGeneration)
         .unwrap();
-    let models: Vec<_> = generator.models_on(0).collect();
+    let models: Vec<_> = generator.models_on(FIRST_CELL).collect();
     assert_eq!(models.len(), 1);
     assert_eq!(models[0].to_string(), "id: 0, rot: 270");
     assert_eq!(texts(&generator).len(), 1);
-    assert!(generator.model_variations_on(4).is_empty());
+    assert!(generator.model_variations_on(CellIndex::new(4)).is_empty());
 }
 
 #[test]
@@ -348,7 +359,7 @@ fn a_set_cell_is_collected() {
     assert_eq!(status, GenerationStatus::Ongoing);
     let generated: Vec<_> = generated
         .iter()
-        .map(|cell| (cell.cell_index, cell.model_instance.model_index.get()))
+        .map(|cell| (cell.cell_index.get(), cell.model_instance.model_index.get()))
         .collect();
     assert_eq!(generated, [(1, 1)]);
 }
@@ -358,7 +369,9 @@ fn initial_cells_that_contradict_each_other_are_refused() {
     let builder = GeneratorBuilder::new()
         .with_rules(chess_rules())
         .with_grid(RegularGrid::new_cartesian_2d(3, 3))
-        .with_initial_cells_raw([0, 1].map(|cell| (cell, ModelVariantIndex::new(0))));
+        .with_initial_cells_raw(
+            [0, 1].map(|cell| (CellIndex::new(cell), ModelVariantIndex::new(0))),
+        );
     assert!(builder.build().is_err());
 }
 

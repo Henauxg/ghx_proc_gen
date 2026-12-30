@@ -6,7 +6,6 @@ use ghx_proc_gen::generator::model::ModelInstance;
 use ghx_proc_gen::generator::GeneratedCell;
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_proc_gen::ghx_grid::grid_data::GridData;
-use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 /// The simple plugin filled the whole grid of a generator. The debug plugin sends
 /// [`CellsGeneratedEvent`] instead, in every mode.
@@ -15,7 +14,7 @@ pub struct GridGeneratedEvent<C: CoordinateSystem> {
     /// The entity of the generator.
     pub entity: Entity,
     /// The model of each cell.
-    pub grid_data: GridData<C, ModelInstance, RegularGrid<C>>,
+    pub grid_data: GridData<C, ModelInstance>,
 }
 
 /// The generator of this entity starts again with an empty grid.

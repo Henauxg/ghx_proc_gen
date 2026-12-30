@@ -10,7 +10,6 @@ use bevy::color::Color;
 use bevy::ecs::component::Component;
 use bevy::ecs::entity::Entity;
 use bevy::ecs::lifecycle::RemovedComponents;
-use bevy::ecs::message::MessageWriter;
 use bevy::ecs::name::Name;
 use bevy::ecs::observer::On;
 use bevy::ecs::query::{Changed, Has, With, Without};
@@ -31,11 +30,11 @@ use bevy::transform::TransformSystems;
 use bevy::ui::widget::{Text, TextUiWriter};
 use bevy::ui::{BackgroundColor, Node, PositionType, UiRect, UiSystems, Val};
 use bevy::utils::default;
-use bevy_ghx_grid::debug_plugin::markers::{self, GridMarker, MarkerDespawnEvent};
+use bevy_ghx_grid::debug_plugin::markers::{self, GridMarker};
 use ghx_proc_gen::generator::{Generator, ModelVariations};
 use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_proc_gen::ghx_grid::grid::GridIndex;
-use ghx_proc_gen::ghx_grid::position::{GridDelta, GridPosition};
+use ghx_proc_gen::ghx_grid::grid::CellIndex;
+use ghx_proc_gen::ghx_grid::position::{CellPosition, GridDelta};
 use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 
 use crate::events::{CellsGeneratedEvent, GenerationResetEvent};
@@ -119,12 +118,9 @@ pub struct DebugGeneration;
 /// loses one of them.
 pub fn mark_generations<C: CoordinateSystem>(
     mut commands: Commands,
-    mut removed_generators: RemovedComponents<Generator<C, RegularGrid<C>>>,
+    mut removed_generators: RemovedComponents<Generator<C>>,
     mut removed_grids: RemovedComponents<RegularGrid<C>>,
-    generations: Query<
-        (Entity, Has<DebugGeneration>),
-        (With<Generator<C, RegularGrid<C>>>, With<RegularGrid<C>>),
-    >,
+    generations: Query<(Entity, Has<DebugGeneration>), (With<Generator<C>>, With<RegularGrid<C>>)>,
 ) {
     let changed_entities = removed_generators.read().chain(removed_grids.read());
     for entity in changed_entities {
@@ -146,9 +142,9 @@ pub fn mark_generations<C: CoordinateSystem>(
 /// Clears the [`ActiveGeneration`] and the cursors whose entity was despawned, or lost its
 /// generator or its grid.
 pub fn forget_removed_generations(
+    mut commands: Commands,
     generations: Query<(), With<DebugGeneration>>,
     mut active_generation: ResMut<ActiveGeneration>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut cursors: Query<&mut Cursor>,
 ) {
     let is_removed = |entity: Entity| !generations.contains(entity);
@@ -157,7 +153,7 @@ pub fn forget_removed_generations(
     }
     for mut cursor in &mut cursors {
         if cursor.0.is_some_and(|cell| is_removed(cell.grid)) {
-            clear_cursor(&mut cursor, &mut marker_events);
+            clear_cursor(&mut cursor, &mut commands);
         }
     }
 }
@@ -185,9 +181,9 @@ pub struct TargetedCell {
     /// The entity of the grid.
     pub grid: Entity,
     /// The index of the cell in the grid.
-    pub index: GridIndex,
+    pub index: CellIndex,
     /// The position of the cell in the grid.
-    pub position: GridPosition,
+    pub position: CellPosition,
     /// The entity of the [`GridMarker`] that shows the cursor.
     pub marker: Entity,
 }
@@ -218,11 +214,7 @@ impl CursorInfo {
         *self = Self::default();
     }
 
-    fn update<C: CoordinateSystem>(
-        &mut self,
-        generator: &Generator<C, RegularGrid<C>>,
-        cell_index: GridIndex,
-    ) {
+    fn update<C: CoordinateSystem>(&mut self, generator: &Generator<C>, cell_index: CellIndex) {
         self.models_variations = generator.model_variations_on(cell_index);
         let counts = self.models_variations.iter();
         self.total_models_count = counts.map(|model| model.rotations.len()).sum::<usize>();
@@ -399,7 +391,7 @@ pub fn setup_cursor<B: CursorBehavior>(
 /// systems that move the cursors.
 pub fn update_cursors_info_on_cursors_changes<C: CoordinateSystem>(
     mut moved_cursors: Query<(&mut CursorInfo, &Cursor), Changed<Cursor>>,
-    generators: Query<&Generator<C, RegularGrid<C>>>,
+    generators: Query<&Generator<C>>,
 ) {
     for (mut cursor_info, cursor) in &mut moved_cursors {
         let Some(cell) = &cursor.0 else {
@@ -415,7 +407,7 @@ pub fn update_cursors_info_on_cursors_changes<C: CoordinateSystem>(
 /// Updates the [`CursorInfo`] of the cursors on a grid that starts again.
 pub fn update_cursors_info_on_generation_reset<C: CoordinateSystem>(
     reset: On<GenerationResetEvent>,
-    generators: Query<&Generator<C, RegularGrid<C>>>,
+    generators: Query<&Generator<C>>,
     cursors: Query<(&Cursor, &mut CursorInfo)>,
 ) {
     update_cursors_info_on_grid(reset.event().0, &generators, cursors);
@@ -424,7 +416,7 @@ pub fn update_cursors_info_on_generation_reset<C: CoordinateSystem>(
 /// Updates the [`CursorInfo`] of the cursors on a grid with new generated cells.
 pub fn update_cursors_info_on_generated_cells<C: CoordinateSystem>(
     cells_generated: On<CellsGeneratedEvent>,
-    generators: Query<&Generator<C, RegularGrid<C>>>,
+    generators: Query<&Generator<C>>,
     cursors: Query<(&Cursor, &mut CursorInfo)>,
 ) {
     update_cursors_info_on_grid(cells_generated.event().entity, &generators, cursors);
@@ -434,7 +426,7 @@ pub fn update_cursors_info_on_generated_cells<C: CoordinateSystem>(
 /// an update.
 fn update_cursors_info_on_grid<C: CoordinateSystem>(
     grid: Entity,
-    generators: &Query<&Generator<C, RegularGrid<C>>>,
+    generators: &Query<&Generator<C>>,
     mut cursors: Query<(&Cursor, &mut CursorInfo)>,
 ) {
     let Ok(generator) = generators.get(grid) else {
@@ -487,9 +479,9 @@ pub(super) fn set_panel_text(
 
 /// Removes the selection when the user presses [`ProcGenKeyBindings::deselect`].
 pub fn deselect_from_keybinds(
+    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     key_bindings: Res<ProcGenKeyBindings>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut selection_cursor: Query<&mut Cursor, With<SelectCursor>>,
 ) {
     if !keys.just_pressed(key_bindings.deselect) {
@@ -498,18 +490,15 @@ pub fn deselect_from_keybinds(
     if let Ok(mut cursor) = selection_cursor.single_mut() {
         // Taking the cell marks the cursor as changed.
         if cursor.0.is_some() {
-            clear_cursor(&mut cursor, &mut marker_events);
+            clear_cursor(&mut cursor, &mut commands);
         }
     }
 }
 
 /// Removes the cell of a cursor, and its marker.
-pub(super) fn clear_cursor(
-    cursor: &mut Cursor,
-    marker_events: &mut MessageWriter<MarkerDespawnEvent>,
-) {
+pub(super) fn clear_cursor(cursor: &mut Cursor, commands: &mut Commands) {
     if let Some(cell) = cursor.0.take() {
-        marker_events.write(MarkerDespawnEvent::Marker(cell.marker));
+        commands.entity(cell.marker).try_despawn();
     }
 }
 
@@ -521,7 +510,6 @@ pub fn switch_generation_selection_from_keybinds(
     keys: Res<ButtonInput<KeyCode>>,
     marker_settings: Res<SelectionCursorMarkerSettings>,
     key_bindings: Res<ProcGenKeyBindings>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut selection_cursor: Query<&mut Cursor, With<SelectCursor>>,
     generations: Query<Entity, With<DebugGeneration>>,
 ) {
@@ -541,7 +529,7 @@ pub fn switch_generation_selection_from_keybinds(
         return;
     };
     active_generation.0 = Some(entity);
-    clear_cursor(&mut cursor, &mut marker_events);
+    clear_cursor(&mut cursor, &mut commands);
     cursor.0 = Some(select_first_cell(
         &mut commands,
         entity,
@@ -552,10 +540,10 @@ pub fn switch_generation_selection_from_keybinds(
 /// Spawns the marker of a cursor on the first cell of a grid. A grid with a generator has at least
 /// one cell.
 fn select_first_cell(commands: &mut Commands, grid: Entity, color: Color) -> TargetedCell {
-    let position = GridPosition::default();
+    let position = CellPosition::default();
     TargetedCell {
         grid,
-        index: 0,
+        index: CellIndex::new(0),
         position,
         marker: markers::spawn_marker(commands, grid, color, position),
     }
@@ -667,7 +655,6 @@ pub fn move_selection<C: CoordinateSystem>(
     mut commands: Commands,
     pending_move: Res<PendingCursorMove>,
     marker_settings: Res<SelectionCursorMarkerSettings>,
-    mut marker_events: MessageWriter<MarkerDespawnEvent>,
     mut selection_cursor: Query<&mut Cursor, With<SelectCursor>>,
     grids: Query<&RegularGrid<C>>,
 ) {
@@ -685,7 +672,7 @@ pub fn move_selection<C: CoordinateSystem>(
     };
     let position = grid.offset(cell.position, axis.delta(cells));
     if let Some(index) = position.and_then(|position| grid.index_from_pos(position)) {
-        clear_cursor(&mut cursor, &mut marker_events);
+        clear_cursor(&mut cursor, &mut commands);
         let color = marker_settings.color();
         cursor.0 = spawn_marker_and_create_cursor(&mut commands, cell.grid, grid, index, color);
     }
@@ -736,7 +723,7 @@ pub fn spawn_marker_and_create_cursor<C: CoordinateSystem>(
     commands: &mut Commands,
     grid_entity: Entity,
     grid: &RegularGrid<C>,
-    cell_index: GridIndex,
+    cell_index: CellIndex,
     color: Color,
 ) -> Option<TargetedCell> {
     let position = grid.pos_from_index(cell_index)?;

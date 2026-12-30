@@ -5,8 +5,9 @@
 use bevy::ecs::component::Component;
 use crossbeam_channel::Receiver;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::{Grid, GridIndex};
+use ghx_grid::grid::{CellIndex, Grid};
 use ghx_grid::grid_data::GridData;
+use ghx_grid::regular_grid::RegularGrid;
 
 use super::model::ModelInstance;
 use super::{GeneratedCell, Generator};
@@ -19,15 +20,17 @@ pub enum GenerationUpdate {
     /// The generation starts again with this seed, and every cell loses its model.
     Reinitializing(u64),
     /// The generation failed, because no model fits on the cell with this index.
-    Failed(GridIndex),
+    Failed(CellIndex),
 }
 
 /// An observer that keeps the current model of each cell.
 ///
 /// The models only change when a method reads the updates that the generator sent.
+///
+/// The type of the grid is [`RegularGrid`] if you leave it out.
 #[derive(Debug)]
 #[cfg_attr(feature = "bevy", derive(Component))]
-pub struct QueuedStatefulObserver<C: CoordinateSystem, G: Grid<C>> {
+pub struct QueuedStatefulObserver<C: CoordinateSystem, G: Grid<C> = RegularGrid<C>> {
     grid_data: GridData<C, Option<ModelInstance>, G>,
     receiver: Receiver<GenerationUpdate>,
 }

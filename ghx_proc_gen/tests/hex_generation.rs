@@ -19,7 +19,7 @@ use ghx_proc_gen::ghx_grid::coordinate_system::CoordinateSystem;
 use ghx_proc_gen::ghx_grid::grid_data::GridData;
 use ghx_proc_gen::ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_proc_gen::ghx_grid::hex::rotation::HexRotation;
-use ghx_proc_gen::ghx_grid::position::GridPosition;
+use ghx_proc_gen::ghx_grid::position::CellPosition;
 use ghx_proc_gen::ghx_grid::regular_grid::RegularGrid;
 use ghx_proc_gen::ghx_grid::rotation::{GridRotation, Rotation};
 use ghx_proc_gen::{CellSetError, RulesBuilderError};
@@ -152,7 +152,7 @@ fn rules_3d() -> Rules<Hex3D> {
 
 fn steps(instance: &ModelInstance) -> usize {
     match instance.rotation {
-        GridRotation::Hex(rotation) => rotation.index(),
+        GridRotation::Hex(rotation) => rotation.index().get(),
         GridRotation::Square(rotation) => panic!("{rotation:?} on a hex grid"),
     }
 }
@@ -177,7 +177,7 @@ fn check_generations<C: CoordinateSystem>(
     for heuristic in HEURISTICS {
         let mut used = vec![false; rules().original_models_count()];
         for seed in 0..5 {
-            let mut generator: Generator<C, RegularGrid<C>> = GeneratorBuilder::new()
+            let mut generator: Generator<C> = GeneratorBuilder::new()
                 .with_rules(rules())
                 .with_grid(grid.clone())
                 .with_cell_heuristic(heuristic)
@@ -279,7 +279,7 @@ fn every_pair_that_connects_is_allowed() {
                 .unwrap();
             let generator = builder.build().unwrap();
             for (direction, neighbour) in neighbours.iter().enumerate() {
-                let socket = tile[(direction + 6 - rotation.index()) % 6];
+                let socket = tile[(direction + 6 - rotation.index().get()) % 6];
                 let candidates = (0..TILES_2D.len()).flat_map(|model_index| {
                     HexRotation::ALL
                         .iter()
@@ -287,7 +287,8 @@ fn every_pair_that_connects_is_allowed() {
                 });
                 let expected: Vec<_> = candidates
                     .filter(|&(model_index, rotation)| {
-                        let facing = TILES_2D[model_index][(direction + 9 - rotation.index()) % 6];
+                        let facing =
+                            TILES_2D[model_index][(direction + 9 - rotation.index().get()) % 6];
                         are_connected(&CONNECTIONS_2D, socket, facing)
                     })
                     .map(|(model_index, rotation)| {
@@ -323,7 +324,7 @@ fn a_turned_template_is_like_a_turned_model() {
     );
 
     let grid = RegularGrid::new_hex_3d(3, 3, 3);
-    let centre = GridPosition::new(1, 1, 1);
+    let centre = CellPosition::new(1, 1, 1);
     let models_around = |model: Model<Hex3D>| -> Vec<Vec<ModelInstance>> {
         let generator = GeneratorBuilder::new()
             .with_shared_rules(Arc::clone(&rules))
@@ -368,7 +369,7 @@ fn rotations_of_another_grid_are_refused() {
     let builder = GeneratorBuilder::new()
         .with_rules(rules)
         .with_grid(RegularGrid::new_hex_2d(2, 2))
-        .with_initial_cells([(0, (model_index, CartesianRotation::Rot90))]);
+        .with_initial_cells([((0, 0), (model_index, CartesianRotation::Rot90))]);
     let rotation = GridRotation::Square(CartesianRotation::Rot90);
     let expected = CellSetError::InvalidModelRef {
         model_index,

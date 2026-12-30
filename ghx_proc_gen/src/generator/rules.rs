@@ -15,6 +15,7 @@ use bevy::reflect::Reflect;
 use ghx_grid::cartesian::coordinates::{Cartesian2D, Cartesian3D};
 use ghx_grid::cartesian::direction::CartesianDirection;
 use ghx_grid::coordinate_system::CoordinateSystem;
+use ghx_grid::direction::DirectionIndex;
 use ghx_grid::hex::coordinates::{Hex2D, Hex3D};
 use ghx_grid::rotation::{GridRotation, Rotation};
 use ndarray::{Array, Ix2};
@@ -198,7 +199,10 @@ impl<C: CoordinateSystem> RulesBuilder<C> {
         let models_count = self.models.models_count();
         let mut variants = Array::from_elem((models_count, C::Rotation::ALL.len()), None);
         for (index, variation) in variations.iter().enumerate() {
-            let key = (variation.model_index.get(), variation.rotation.index());
+            let key = (
+                variation.model_index.get(),
+                variation.rotation.index().get(),
+            );
             if let Some(variant) = variants.get_mut(key) {
                 *variant = Some(ModelVariantIndex::new(index));
             }
@@ -236,13 +240,13 @@ fn allowed_neighbours<C: CoordinateSystem>(
     // The models that have a socket on the side that faces a neighbour, at the socket and the
     // direction from this neighbour to the model. The set is sorted, because the results must not
     // depend on the order of a hash set.
-    let mut models_with_socket: HashMap<(Socket, usize), BTreeSet<ModelVariantIndex>> =
+    let mut models_with_socket: HashMap<(Socket, DirectionIndex), BTreeSet<ModelVariantIndex>> =
         HashMap::new();
     for (model, variation) in variations.iter().enumerate() {
         let model = ModelVariantIndex::new(model);
         for &direction in coord_system.directions() {
             for &socket in variation.sockets(direction) {
-                let key = (socket, direction.opposite().into());
+                let key = (socket, direction.opposite().index());
                 models_with_socket.entry(key).or_default().insert(model);
             }
         }
@@ -254,7 +258,8 @@ fn allowed_neighbours<C: CoordinateSystem>(
     );
     for (model, variation) in variations.iter().enumerate() {
         for &direction in coord_system.directions() {
-            let Some(allowed_models) = allowed_neighbours.get_mut((model, direction.into())) else {
+            let Some(allowed_models) = allowed_neighbours.get_mut((model, direction.index().get()))
+            else {
                 continue;
             };
             let mut unique_models = HashSet::new();
@@ -264,7 +269,7 @@ fn allowed_neighbours<C: CoordinateSystem>(
                 .flat_map(|&socket| connections.of(socket));
             for &socket in compatible_sockets {
                 // A connected socket may not be on any model.
-                let Some(models) = models_with_socket.get(&(socket, direction.into())) else {
+                let Some(models) = models_with_socket.get(&(socket, direction.index())) else {
                     continue;
                 };
                 for &model in models {
@@ -351,7 +356,7 @@ impl<C: CoordinateSystem> Rules<C> {
     ) -> Option<ModelVariantIndex> {
         let rotation: C::Rotation = rotation::from_grid_rotation(rotation.into())?;
         self.variants
-            .get((model_index.get(), rotation.index()))
+            .get((model_index.get(), rotation.index().get()))
             .copied()
             .flatten()
     }
@@ -397,9 +402,9 @@ impl<C: CoordinateSystem> Rules<C> {
     pub(super) fn allowed_models(
         &self,
         variant: ModelVariantIndex,
-        direction: usize,
+        direction: DirectionIndex,
     ) -> &[ModelVariantIndex] {
-        &self.allowed_neighbours[(variant.get(), direction)]
+        &self.allowed_neighbours[(variant.get(), direction.get())]
     }
 
     pub(super) fn model_info(&self, variant: ModelVariantIndex) -> ModelInfo {

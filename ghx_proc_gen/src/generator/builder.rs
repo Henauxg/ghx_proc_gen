@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::Sender;
 use ghx_grid::coordinate_system::CoordinateSystem;
-use ghx_grid::grid::{CellRef, Grid, GridIndex};
+use ghx_grid::grid::{CellIndex, CellRef, Grid};
 use ghx_grid::grid_data::GridData;
 
 use super::cell_heuristic::CellSelectionHeuristic;
@@ -162,7 +162,7 @@ impl<R, G> GeneratorBuilder<R, G> {
     #[must_use]
     pub fn with_initial_cells_raw(
         mut self,
-        initial_cells: impl IntoIterator<Item = (GridIndex, ModelVariantIndex)>,
+        initial_cells: impl IntoIterator<Item = (CellIndex, ModelVariantIndex)>,
     ) -> Self {
         let initial_cells = initial_cells.into_iter();
         self.settings
@@ -233,10 +233,10 @@ impl<C: CoordinateSystem, G: Grid<C>> GeneratorBuilder<Arc<Rules<C>>, G> {
             let pos = self.grid.pos_from_index(index);
             pos.and_then(|pos| data.grid().index_from_pos(pos)) == Some(index)
         };
-        if !(0..expected).all(has_same_position) {
+        if !data.indexes().all(has_same_position) {
             return Err(GeneratorBuilderError::InvalidGridShape);
         }
-        for (cell_index, model) in data.iter().enumerate() {
+        for (cell_index, model) in data.iter_with_index() {
             if let Some(model) = model {
                 let model = model.to_index(&self.rules)?;
                 self.settings
