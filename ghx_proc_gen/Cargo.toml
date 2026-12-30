@@ -31,9 +31,9 @@ ghx_grid = { version = "0.12.0", features = [] }
 # External dependencies
 bitvec = "1.0.1"
 crossbeam-channel = "0.5.8"
-ndarray = "0.15.6"
-rand = "0.8.5"
-thiserror = "1.0.50"
+ndarray = "0.17"
+rand = "0.10"
+thiserror = "2"
 
 # Optional dependencies
 # Only enabled when the "debug-traces" feature is enabled

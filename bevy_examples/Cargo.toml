@@ -11,7 +11,7 @@ bevy_ghx_proc_gen = { path = "../bevy_ghx_proc_gen", default-features = true }
 
 # ----- External dependencies
 tracing-subscriber = "0.3.18"
-rand = "0.8.5"
+rand = "0.10"
 bevy = { version = "0.20", default-features = false, features = [
 	# Default features:
 

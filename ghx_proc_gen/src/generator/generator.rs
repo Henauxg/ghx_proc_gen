@@ -36,6 +36,9 @@ pub enum ModelSelectionHeuristic {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RngMode {
     /// Starts with this seed.
+    ///
+    /// Another version of this crate can give another result for the same seed. To keep a result,
+    /// save the generated grid.
     Seeded(u64),
     /// Starts with a random seed. [`Generator::seed`] returns it.
     #[default]

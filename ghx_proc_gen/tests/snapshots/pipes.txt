@@ -1,144 +1,144 @@
 # MinimumRemainingValue, looping: false false
 tries: 1, seed: 3
-1r0 4r2 3r0 1r0 3r1 2r0 4r1 3r0 1r0
-1r0 3r1 3r3 4r2 4r3 4r3 4r3 4r3 4r1
-3r1 4r3 3r0 1r0 1r0 1r0 4r2 0r0 4r3
-3r3 4r2 3r3 4r2 3r0 3r1 3r0 1r0 3r1
-3r0 3r1 4r1 3r0 3r2 4r3 4r3 0r0 4r3
-4r3 3r3 3r2 4r3 3r0 3r1 0r0 3r0 1r0
+4r1 2r0 4r1 3r3 3r2 4r1 3r0 4r2 3r0
+3r3 3r2 3r3 4r2 4r1 2r0 4r3 4r1 3r3
+1r0 1r0 1r0 3r1 3r3 3r2 0r0 3r3 4r2
+3r0 1r0 1r0 3r2 0r0 3r0 4r2 4r1 4r1
+3r3 4r2 3r0 3r1 4r1 3r3 3r1 3r3 3r2
+4r1 0r0 4r3 4r3 4r3 4r1 4r3 3r0 4r2
 # MinimumRemainingValue, looping: false false, again
-tries: 1, seed: 7374005701162322642
-4r3 3r0 3r1 4r1 4r3 4r3 4r1 3r0 1r0
-0r0 4r3 4r3 4r3 0r0 4r1 3r3 3r2 4r1
-3r0 1r0 4r2 0r0 3r0 3r2 0r0 0r0 3r3
-3r3 3r1 0r0 4r1 3r3 3r1 3r0 1r0 4r2
-4r1 4r3 4r1 3r3 3r1 3r3 3r2 4r1 0r0
-3r3 4r2 3r3 4r2 4r3 4r1 4r1 4r3 3r0
+tries: 1, seed: 16230258826598647600
+3r0 4r2 3r3 1r0 3r2 3r0 4r2 4r3 3r0
+3r3 1r0 4r2 4r1 0r0 3r3 4r2 4r1 4r3
+3r1 4r1 4r1 3r3 1r0 4r2 4r1 3r3 1r0
+3r2 4r3 3r3 3r1 3r0 4r2 3r3 3r1 3r0
+4r2 0r0 4r1 4r3 3r3 1r0 4r2 3r3 3r2
+4r2 4r1 3r3 1r0 3r1 3r0 4r2 3r0 1r0
 # MinimumRemainingValue, looping: true false
 tries: 1, seed: 3
-1r0 3r1 4r3 4r1 4r1 3r0 3r1 4r3 3r3
-0r0 3r3 4r2 4r3 4r3 4r3 4r3 3r0 3r1
-4r1 0r0 3r0 1r0 1r0 1r0 4r2 4r3 4r3
-3r3 4r2 3r3 4r2 3r0 3r1 3r0 1r0 3r1
-3r0 3r1 4r1 3r0 3r2 4r3 4r3 0r0 2r0
-4r3 3r3 3r2 4r3 3r0 3r1 0r0 4r1 4r3
+4r1 4r1 4r3 4r3 4r1 4r1 3r3 1r0 3r2
+4r3 4r3 4r1 0r0 4r3 3r3 1r0 4r2 0r0
+1r0 1r0 3r2 3r0 1r0 1r0 1r0 1r0 1r0
+3r0 4r2 4r1 4r3 3r0 3r1 4r1 4r1 0r0
+3r3 1r0 3r2 4r1 4r3 3r3 3r2 3r3 4r2
+4r1 3r0 4r2 4r3 4r1 3r0 1r0 3r1 4r1
 # MinimumRemainingValue, looping: true false, again
-tries: 1, seed: 18171807035657852984
-3r1 0r0 4r3 0r0 0r0 0r0 3r0 1r0 1r0
-4r3 0r0 3r0 3r1 0r0 0r0 3r3 3r1 4r1
-4r1 4r1 3r3 3r2 0r0 4r1 4r1 3r3 3r2
-2r0 4r3 3r0 1r0 1r0 3r2 3r3 1r0 3r1
-4r3 4r1 2r0 0r0 0r0 3r0 1r0 1r0 3r2
-1r0 3r2 4r3 4r1 0r0 4r3 3r0 4r2 3r0
+tries: 1, seed: 8874710305612363284
+3r2 4r1 0r0 0r0 3r3 3r2 0r0 0r0 3r3
+4r1 2r0 3r0 1r0 1r0 1r0 3r1 0r0 4r1
+3r3 3r2 4r3 0r0 4r1 0r0 4r3 4r1 4r3
+1r0 4r2 3r0 1r0 3r2 3r0 3r1 2r0 3r0
+1r0 3r1 3r3 1r0 3r1 4r3 4r3 4r3 3r3
+4r1 3r3 3r1 4r1 3r3 3r1 4r1 0r0 4r1
 # MinimumRemainingValue, looping: true true
 tries: 1, seed: 3
-4r3 3r0 3r2 4r1 4r3 4r3 4r1 4r3 4r3
-0r0 4r3 0r0 2r0 4r1 3r0 3r2 0r0 4r1
-0r0 0r0 3r0 3r2 4r3 3r3 1r0 3r1 4r3
-4r2 0r0 3r3 4r2 3r0 3r1 0r0 3r3 1r0
-1r0 3r1 0r0 3r0 3r2 4r3 3r0 1r0 1r0
-4r1 3r3 3r1 4r3 3r0 3r1 3r3 3r1 4r1
+2r0 3r3 4r2 0r0 4r3 2r0 0r0 3r3 3r2
+3r3 4r2 3r0 1r0 4r2 3r3 4r2 0r0 0r0
+1r0 1r0 3r2 3r0 1r0 1r0 1r0 1r0 1r0
+3r0 4r2 4r1 4r3 3r0 3r1 4r1 4r1 0r0
+3r3 1r0 3r2 4r1 4r3 3r3 3r2 3r3 4r2
+4r1 3r0 4r2 4r3 4r1 3r0 1r0 3r1 4r1
 # MinimumRemainingValue, looping: true true, again
-tries: 1, seed: 13587120127112285648
-4r3 3r0 1r0 4r2 2r0 3r0 3r1 2r0 4r3
-3r1 3r3 1r0 3r1 2r0 4r3 3r3 3r2 3r0
-3r3 3r1 0r0 4r3 2r0 3r0 4r2 4r1 4r3
-4r2 3r3 1r0 3r1 3r3 3r2 3r0 3r2 3r0
-0r0 3r0 4r2 3r3 4r2 0r0 3r3 3r1 4r3
-4r1 3r3 1r0 1r0 3r1 0r0 0r0 2r0 4r1
+tries: 1, seed: 16898187016713534812
+3r3 1r0 1r0 1r0 1r0 4r2 3r0 3r1 4r3
+0r0 4r1 4r1 3r0 4r2 0r0 4r3 2r0 4r1
+4r1 2r0 4r3 4r3 3r0 1r0 4r2 3r3 3r2
+4r3 3r3 4r2 4r1 3r3 1r0 1r0 1r0 4r2
+3r0 3r1 4r1 4r3 4r1 3r0 4r2 3r0 4r2
+2r0 3r3 3r2 0r0 4r3 3r3 4r2 4r3 4r1
 # MinimumEntropy, looping: false false
 tries: 1, seed: 3
-1r0 1r0 4r2 2r0 4r1 4r1 4r3 4r1 4r3
-0r0 3r0 1r0 3r2 4r3 3r3 4r2 4r3 3r0
-3r1 4r3 3r0 1r0 1r0 1r0 1r0 4r2 2r0
-3r3 4r2 3r3 4r2 3r0 1r0 4r2 4r1 3r3
-1r0 1r0 3r1 3r0 3r2 3r0 3r1 4r3 4r1
-4r2 3r0 3r2 4r3 3r0 3r2 3r3 3r1 4r3
+3r2 4r1 3r0 3r1 4r3 4r3 4r1 4r3 4r1
+4r2 4r3 4r3 3r3 4r2 4r1 2r0 0r0 4r3
+1r0 1r0 1r0 3r1 3r0 3r2 3r3 4r2 0r0
+3r0 1r0 1r0 3r2 4r3 4r1 4r1 4r1 3r0
+3r3 4r2 3r0 3r1 4r1 3r3 3r2 3r3 3r2
+4r1 0r0 4r3 4r3 4r3 0r0 3r0 4r2 4r1
 # MinimumEntropy, looping: false false, again
-tries: 1, seed: 18039345618306206193
-1r0 3r1 4r3 3r3 1r0 4r2 4r1 0r0 4r3
-4r2 3r3 1r0 1r0 4r2 0r0 3r3 1r0 3r1
-4r1 0r0 3r0 3r1 3r0 1r0 4r2 0r0 2r0
-4r3 4r1 3r3 3r2 3r3 1r0 3r1 0r0 3r3
-4r1 3r3 1r0 1r0 1r0 4r2 3r3 3r1 4r1
-3r2 3r0 3r1 4r1 4r1 3r0 1r0 3r2 3r3
+tries: 1, seed: 16230258826598647600
+3r3 3r1 4r3 3r3 1r0 3r1 3r3 4r2 4r3
+3r0 3r2 3r0 4r2 4r1 3r3 1r0 4r2 4r1
+4r3 3r0 3r2 4r1 2r0 4r1 4r1 0r0 4r3
+0r0 3r3 4r2 4r3 3r3 3r2 3r3 3r1 3r0
+3r0 3r1 3r0 1r0 1r0 4r2 0r0 3r3 3r2
+4r3 2r0 4r3 3r0 4r2 4r1 4r1 4r1 3r0
 # MinimumEntropy, looping: true false
 tries: 1, seed: 3
-3r1 4r3 4r1 4r1 3r0 3r1 3r0 3r1 3r3
-3r3 3r1 4r3 4r3 4r3 4r3 4r3 4r3 4r1
-3r1 2r0 3r0 1r0 1r0 1r0 1r0 4r2 3r3
-4r3 4r3 3r3 4r2 3r0 1r0 4r2 4r1 4r1
-1r0 1r0 3r1 3r0 3r2 3r0 3r1 4r3 3r3
-3r1 3r0 3r2 4r3 3r0 3r2 3r3 3r1 3r0
+4r3 4r1 4r3 3r0 4r2 3r0 3r1 3r3 3r2
+0r0 4r3 4r1 4r3 0r0 4r3 3r3 1r0 4r2
+1r0 1r0 3r2 3r0 1r0 1r0 1r0 1r0 1r0
+3r0 4r2 4r1 4r3 3r0 3r1 4r1 4r1 0r0
+3r3 1r0 3r2 3r0 3r2 4r3 3r3 3r2 4r1
+4r1 3r0 1r0 3r2 3r0 4r2 4r1 4r1 4r3
 # MinimumEntropy, looping: true false, again
-tries: 1, seed: 10155939997644213774
-3r3 3r1 0r0 0r0 3r3 1r0 3r2 2r0 0r0
-0r0 3r3 1r0 1r0 3r1 0r0 3r0 3r2 4r1
-3r0 3r1 3r0 3r1 4r3 0r0 3r3 1r0 3r2
-4r3 3r3 3r2 4r3 0r0 3r0 1r0 1r0 3r1
-4r2 0r0 4r1 4r1 4r1 3r3 4r2 0r0 3r3
-4r2 0r0 2r0 3r3 3r2 3r0 1r0 1r0 1r0
+tries: 1, seed: 15875621914165998582
+3r2 4r3 3r3 1r0 4r2 4r3 4r1 2r0 3r0
+3r0 1r0 1r0 3r1 4r1 4r1 2r0 4r3 4r3
+2r0 4r1 3r0 3r2 4r3 4r3 3r3 3r1 0r0
+3r3 3r2 3r3 4r2 0r0 4r1 0r0 4r3 0r0
+1r0 3r1 3r0 1r0 3r1 3r3 3r1 4r1 3r0
+0r0 4r3 2r0 3r0 3r2 4r1 4r3 3r3 3r2
 # MinimumEntropy, looping: true true
 tries: 1, seed: 3
-3r3 3r1 0r0 3r0 3r2 0r0 2r0 3r3 3r2
-4r1 4r3 0r0 3r3 4r2 0r0 4r3 0r0 0r0
-3r3 1r0 4r2 3r0 1r0 1r0 1r0 3r1 4r1
-4r2 4r1 4r1 4r3 3r0 4r2 0r0 4r3 3r3
-0r0 4r3 4r3 3r0 3r2 3r0 3r1 0r0 0r0
-3r0 4r2 0r0 4r3 3r0 3r2 2r0 3r0 3r1
+4r3 4r3 0r0 4r1 3r3 3r1 2r0 4r3 0r0
+4r2 0r0 4r1 4r3 0r0 4r3 3r3 1r0 1r0
+1r0 1r0 3r2 3r0 1r0 1r0 1r0 1r0 1r0
+3r0 4r2 4r1 4r3 3r0 3r1 4r1 4r1 0r0
+3r3 1r0 3r2 3r0 3r2 4r3 3r3 3r2 4r1
+4r1 3r0 1r0 3r2 3r0 4r2 4r1 4r1 4r3
 # MinimumEntropy, looping: true true, again
-tries: 1, seed: 6071220266253622228
-1r0 1r0 4r2 4r3 3r3 1r0 4r2 4r3 3r0
-3r0 1r0 4r2 0r0 4r1 4r1 4r1 4r1 4r3
-4r3 0r0 3r0 3r1 3r3 3r2 3r3 3r2 4r1
-0r0 4r1 4r3 4r3 0r0 0r0 0r0 3r0 3r2
-0r0 2r0 3r0 3r1 4r1 0r0 3r0 3r2 0r0
-0r0 4r3 4r3 2r0 2r0 0r0 3r3 3r1 0r0
+tries: 1, seed: 7871707526064751727
+4r2 0r0 4r1 4r1 0r0 0r0 3r0 3r2 3r3
+0r0 0r0 4r3 3r3 1r0 3r1 4r3 0r0 4r1
+4r1 3r0 3r1 3r0 4r2 3r3 1r0 1r0 3r2
+4r3 4r3 4r3 3r3 4r2 3r0 4r2 0r0 0r0
+4r2 3r0 1r0 1r0 3r1 3r3 1r0 1r0 1r0
+0r0 3r3 1r0 4r2 4r3 0r0 0r0 3r0 3r1
 # Random, looping: false false
 tries: 1, seed: 3
-3r3 3r2 3r3 1r0 3r2 4r3 3r3 4r2 0r0
-4r2 0r0 4r1 3r0 1r0 4r2 3r0 3r1 3r0
-1r0 3r1 4r3 3r3 1r0 1r0 3r2 3r3 3r2
-1r0 3r2 3r0 1r0 3r1 0r0 3r0 4r2 0r0
-4r1 4r1 3r3 4r2 3r3 1r0 3r2 4r1 4r1
-4r3 3r3 1r0 1r0 1r0 4r2 4r1 4r3 4r3
+3r3 3r2 2r0 4r3 4r1 4r3 3r3 1r0 3r1
+1r0 1r0 3r2 0r0 4r3 4r1 3r0 4r2 3r3
+4r1 3r0 3r1 4r1 3r0 3r2 3r3 1r0 1r0
+2r0 2r0 2r0 2r0 4r3 3r0 1r0 1r0 3r1
+4r3 2r0 4r3 4r3 0r0 3r3 1r0 4r2 4r3
+4r1 3r3 1r0 1r0 1r0 3r1 3r0 3r1 4r1
 # Random, looping: false false, again
-tries: 1, seed: 12557570640375611387
-3r2 4r3 3r0 4r2 3r0 1r0 1r0 1r0 3r1
-1r0 3r1 3r3 3r1 3r3 1r0 3r1 3r0 3r2
-4r1 2r0 0r0 2r0 3r0 4r2 4r3 2r0 4r1
-4r3 4r3 4r1 4r3 3r3 4r2 0r0 4r3 3r3
-3r0 3r1 2r0 3r0 1r0 1r0 1r0 3r1 0r0
-4r3 3r3 3r2 3r3 1r0 4r2 4r1 3r3 3r1
+tries: 1, seed: 17175331346726120521
+3r0 3r1 4r1 3r3 3r1 0r0 4r3 3r3 4r2
+3r2 4r3 3r3 4r2 3r3 1r0 3r1 3r0 1r0
+3r0 3r1 3r0 4r2 0r0 0r0 3r3 3r2 3r0
+4r3 2r0 3r3 1r0 4r2 3r0 4r2 0r0 4r3
+4r1 4r3 0r0 0r0 0r0 2r0 0r0 0r0 0r0
+3r2 0r0 4r1 0r0 4r1 3r3 1r0 1r0 1r0
 # Random, looping: true false
 tries: 1, seed: 3
-3r3 3r2 3r3 1r0 3r2 4r3 3r3 4r2 0r0
-4r2 0r0 0r0 3r0 1r0 4r2 4r1 3r0 1r0
-1r0 3r1 0r0 3r3 1r0 1r0 3r2 3r3 1r0
-1r0 3r2 3r0 1r0 3r1 0r0 3r0 4r2 3r0
-4r1 4r1 3r3 4r2 3r3 1r0 3r2 4r1 4r3
-4r3 3r3 1r0 4r2 0r0 4r1 4r1 4r3 4r1
+3r3 3r2 3r0 3r1 4r1 4r1 3r3 1r0 3r1
+1r0 1r0 3r2 4r3 4r3 2r0 3r0 4r2 3r3
+4r2 3r0 3r1 4r1 3r0 3r2 3r3 1r0 1r0
+3r0 3r2 2r0 2r0 4r3 3r0 1r0 1r0 3r1
+4r3 4r1 4r3 4r3 4r1 2r0 0r0 0r0 4r3
+4r1 3r3 1r0 4r2 4r3 4r3 3r0 3r1 4r1
 # Random, looping: true false, again
-tries: 1, seed: 4755089595773930447
-1r0 4r2 3r3 1r0 1r0 1r0 3r2 4r1 3r3
-3r1 4r1 0r0 3r0 4r2 3r0 1r0 3r2 3r0
-4r3 2r0 3r0 3r2 0r0 4r3 4r1 4r1 4r3
-0r0 4r3 4r3 3r0 3r1 0r0 3r3 3r2 4r1
-4r1 0r0 0r0 4r3 4r3 3r0 1r0 4r2 2r0
-3r3 1r0 1r0 4r2 4r1 2r0 3r0 1r0 3r2
+tries: 1, seed: 17175331346726120521
+3r0 3r1 4r1 3r3 3r1 0r0 3r3 1r0 4r2
+3r2 4r3 3r3 4r2 3r3 1r0 3r1 3r0 1r0
+1r0 3r1 3r0 4r2 0r0 0r0 3r3 3r2 3r0
+4r1 2r0 3r3 1r0 4r2 3r0 4r2 0r0 4r3
+2r0 4r3 3r0 4r2 0r0 2r0 0r0 0r0 0r0
+3r2 0r0 4r3 0r0 4r1 3r3 1r0 1r0 1r0
 # Random, looping: true true
 tries: 1, seed: 3
-1r0 3r2 3r3 1r0 4r2 4r3 3r3 1r0 1r0
-4r2 0r0 0r0 3r0 1r0 4r2 4r1 3r0 1r0
-1r0 3r1 0r0 3r3 1r0 1r0 3r2 3r3 1r0
-1r0 3r2 3r0 1r0 3r1 0r0 3r0 4r2 3r0
-4r1 0r0 3r3 4r2 3r3 1r0 3r2 4r1 4r3
-4r3 4r1 3r0 4r2 0r0 4r1 4r1 3r3 4r2
+4r2 3r0 1r0 3r1 4r1 0r0 3r3 1r0 1r0
+0r0 3r3 1r0 3r2 4r3 4r1 3r0 1r0 3r1
+0r0 3r0 3r1 4r1 3r0 3r2 3r3 1r0 3r2
+3r0 3r2 2r0 2r0 4r3 3r0 1r0 1r0 3r1
+4r3 4r1 4r3 4r3 4r1 2r0 0r0 0r0 2r0
+0r0 3r3 1r0 4r2 4r3 4r3 3r0 1r0 3r2
 # Random, looping: true true, again
-tries: 1, seed: 12863958480144780412
-2r0 2r0 3r0 4r2 3r0 3r1 3r0 3r1 2r0
-2r0 4r3 4r3 4r1 4r3 4r3 4r3 4r3 4r3
-2r0 4r1 4r1 2r0 4r1 3r0 1r0 1r0 4r2
-3r2 4r3 2r0 2r0 4r3 3r3 1r0 1r0 1r0
-1r0 1r0 3r2 3r3 4r2 3r0 4r2 3r0 1r0
-3r1 3r0 1r0 4r2 0r0 3r3 1r0 3r2 3r0
+tries: 1, seed: 12354581259532403228
+3r3 3r2 4r3 4r1 0r0 2r0 0r0 0r0 4r3
+3r1 4r1 0r0 2r0 4r1 4r3 0r0 4r1 3r0
+4r3 2r0 4r1 3r3 3r2 4r1 3r0 3r2 4r3
+0r0 4r3 3r3 1r0 4r2 4r3 4r3 0r0 4r1
+3r1 3r0 4r2 0r0 3r0 1r0 1r0 3r1 3r3
+2r0 2r0 3r0 4r2 4r3 3r0 1r0 3r2 4r1

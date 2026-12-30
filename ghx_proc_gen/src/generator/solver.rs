@@ -15,9 +15,9 @@ use ghx_grid::direction::DirectionIndex;
 use ghx_grid::grid::{CellIndex, Grid};
 use ghx_grid::grid_data::GridData;
 use ndarray::{Array, Ix3};
-use rand::distributions::WeightedIndex;
+use rand::distr::weighted::WeightedIndex;
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 #[cfg(feature = "debug-traces")]
 use tracing::{debug, info, trace};
 
@@ -89,7 +89,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
     ) -> Self {
         let seed = match rng_mode {
             RngMode::Seeded(seed) => seed,
-            RngMode::RandomSeed => rand::thread_rng().gen(),
+            RngMode::RandomSeed => rand::rng().random(),
         };
         let cells_count = grid.cell_count();
         let models_count = rules.models_count();
@@ -205,7 +205,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
         initial_cells: &[InitialCell],
         collector: &mut Collector<'_>,
     ) -> Result<GenerationStatus, CellSetError> {
-        self.seed = self.rng.gen();
+        self.seed = self.rng.random();
         #[cfg(feature = "debug-traces")]
         info!(
             "Starting again with seed {}, status was {:?}",
@@ -375,7 +375,7 @@ impl<C: CoordinateSystem, G: Grid<C>> Solver<C, G> {
 
     /// Chooses one of the models that still fit on a cell.
     fn choose_model(&mut self, cell_index: CellIndex) -> Option<ModelVariantIndex> {
-        use rand::distributions::Distribution;
+        use rand::distr::Distribution;
 
         match self.model_selection_heuristic {
             ModelSelectionHeuristic::WeightedProbability => {

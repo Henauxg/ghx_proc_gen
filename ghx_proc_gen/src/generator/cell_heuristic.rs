@@ -9,7 +9,7 @@ use std::mem;
 
 use ghx_grid::grid::CellIndex;
 use rand::rngs::StdRng;
-use rand::seq::SliceRandom;
+use rand::seq::{IndexedRandom, IteratorRandom};
 
 use super::model::ModelVariantIndex;
 
@@ -131,7 +131,6 @@ impl<V: Copy + Ord> SortedCells<V> {
                 self.insert(cell_index, value);
             }
         }
-        // Unlike a random `usize`, `choose` gives the same result on 32-bit and 64-bit targets.
         let (_, cells) = self.lists.first_key_value()?;
         cells.choose(rng).copied()
     }
@@ -311,10 +310,8 @@ impl CellSelector {
                 cells.select(possible_models_counts, value, rng)
             }
             Self::Random(cells) => loop {
-                // This moves a random cell to the end. It gives the same cell on 32-bit and 64-bit
-                // targets, unlike `gen_range` with a `usize`.
-                cells.partial_shuffle(rng, 1);
-                let cell_index = cells.pop()?;
+                let position = (0..cells.len()).choose(rng)?;
+                let cell_index = cells.swap_remove(position);
                 let is_open = |&count: &usize| count > 1;
                 if possible_models_counts
                     .get(cell_index.get())
@@ -329,7 +326,7 @@ impl CellSelector {
 
 #[cfg(test)]
 mod tests {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     use super::CellSelectionHeuristic::{MinimumEntropy, MinimumRemainingValue, Random};
     use super::*;
@@ -356,9 +353,9 @@ mod tests {
         }
 
         fn remove_random_model(&mut self, rng: &mut StdRng) {
-            let cell = rng.gen_range(0..CELLS_COUNT);
+            let cell = rng.random_range(0..CELLS_COUNT);
             if self.counts[cell] > 1 {
-                let model = rng.gen_range(0..self.models[cell].len());
+                let model = rng.random_range(0..self.models[cell].len());
                 self.remove_model(cell, self.models[cell][model]);
             }
         }
@@ -399,7 +396,7 @@ mod tests {
                 if is_interrupted && choices == 5 {
                     break;
                 }
-                for _ in 0..rng.gen_range(0..4) {
+                for _ in 0..rng.random_range(0..4) {
                     cells.remove_random_model(&mut rng);
                 }
                 let Some(cell) = cells.selector.select(&cells.counts, &mut rng) else {

@@ -95,29 +95,29 @@ fn setup_scene(mut commands: Commands) {
 }
 
 fn setup_clouds(mut commands: Commands, asset_server: Res<AssetServer>) {
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut random = rand::thread_rng();
+    let mut random = rand::rng();
     let reach = GRID_X as f32 * TILE_WIDTH / 2.;
     // The rows of a hex grid are closer to each other than its columns.
     let depth = GRID_Z as f32 * TILE_WIDTH * 0.87;
     for cloud in 0..CLOUDS_COUNT {
         let cloud_asset = load_model(&asset_server, "cloud");
         // Each cloud has its own part of the map, so that they don't go through each other.
-        let place = (cloud as f32 + random.gen_range(0.2..0.8)) / CLOUDS_COUNT as f32;
+        let place = (cloud as f32 + random.random_range(0.2..0.8)) / CLOUDS_COUNT as f32;
         commands
             .spawn((
                 WorldAssetRoot(cloud_asset),
                 Transform::from_xyz(
-                    random.gen_range(-reach..reach),
-                    random.gen_range(CLOUDS_HEIGHT),
+                    random.random_range(-reach..reach),
+                    random.random_range(CLOUDS_HEIGHT),
                     (place - 0.5) * depth,
                 )
                 .with_scale(Vec3::ZERO),
                 Drifting {
-                    speed: random.gen_range(0.3..0.7),
+                    speed: random.random_range(0.3..0.7),
                     reach,
-                    full_scale: random.gen_range(0.8..1.5),
+                    full_scale: random.random_range(0.8..1.5),
                 },
             ))
             .observe(ignore_cloud_picking);
@@ -155,7 +155,7 @@ fn setup_generator(mut commands: Commands, asset_server: Res<AssetServer>) -> Re
     let Tiles { models, assets, .. } = tiles;
 
     let grid = RegularGrid::new_hex_3d(GRID_X, 1, GRID_Z);
-    let mut random = rand::thread_rng();
+    let mut random = rand::rng();
     let islands = choose_islands(&grid, &mut random);
     let sea_cells = choose_sea(&grid, &islands, &mut random)
         .into_iter()

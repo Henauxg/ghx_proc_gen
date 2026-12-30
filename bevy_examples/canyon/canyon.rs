@@ -21,7 +21,7 @@ use bevy_ghx_proc_gen::proc_gen::ghx_grid::grid_data::GridData;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
 use bevy_ghx_proc_gen::spawner_plugin::CellsSpawner;
 
-use rand::Rng;
+use rand::RngExt;
 use rules::{RotationRandomizer, ScaleRandomizer, WindRotation};
 
 use crate::rules::rules_and_assets;
@@ -227,9 +227,9 @@ pub fn randomize_spawn_scale(
     mut commands: Commands,
     mut altered_transforms: Query<(Entity, &mut SpawnAnimation), With<ScaleRandomizer>>,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     for (entity, mut spawn_animation) in altered_transforms.iter_mut() {
-        spawn_animation.final_scale *= rng.gen_range(0.7..1.3);
+        spawn_animation.final_scale *= rng.random_range(0.7..1.3);
         commands.entity(entity).remove::<ScaleRandomizer>();
     }
 }
@@ -238,9 +238,9 @@ pub fn randomize_spawn_rotation(
     mut commands: Commands,
     mut altered_transforms: Query<(Entity, &mut Transform), With<RotationRandomizer>>,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     for (entity, mut transform) in altered_transforms.iter_mut() {
-        transform.rotate_y(rng.gen_range(-45.0..45.0));
+        transform.rotate_y(rng.random_range(-45.0..45.0));
         commands.entity(entity).remove::<RotationRandomizer>();
     }
 }

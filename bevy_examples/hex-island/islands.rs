@@ -6,7 +6,7 @@ use bevy_ghx_proc_gen::proc_gen::ghx_grid::hex::coordinates::Hex3D;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::position::CellPosition;
 use bevy_ghx_proc_gen::proc_gen::ghx_grid::regular_grid::RegularGrid;
 
-use rand::Rng;
+use rand::RngExt;
 
 use crate::{GRID_X, GRID_Z, MAX_ISLANDS_COUNT};
 
@@ -34,18 +34,18 @@ pub struct Island {
 }
 
 /// Chooses islands that don't touch each other nor the edge of the map.
-pub fn choose_islands(grid: &RegularGrid<Hex3D>, random: &mut impl Rng) -> Vec<Island> {
+pub fn choose_islands(grid: &RegularGrid<Hex3D>, random: &mut impl RngExt) -> Vec<Island> {
     let mut islands: Vec<Island> = Vec::new();
     for _ in 0..TRIES_COUNT {
         if islands.len() == MAX_ISLANDS_COUNT {
             break;
         }
-        let radius = random.gen_range(RADII);
+        let radius = random.random_range(RADII);
         let margin = radius + STEPS_TO_DEEP_SEA;
         let middle = CellPosition::new(
-            random.gen_range(margin..GRID_X - margin),
+            random.random_range(margin..GRID_X - margin),
             0,
-            random.gen_range(margin..GRID_Z - margin),
+            random.random_range(margin..GRID_Z - margin),
         );
         let is_free = islands.iter().all(|other| {
             let min_distance = margin + other.radius + STEPS_TO_DEEP_SEA;
@@ -63,13 +63,13 @@ pub fn choose_islands(grid: &RegularGrid<Hex3D>, random: &mut impl Rng) -> Vec<I
 pub fn choose_sea(
     grid: &RegularGrid<Hex3D>,
     islands: &[Island],
-    random: &mut impl Rng,
+    random: &mut impl RngExt,
 ) -> Vec<CellPosition> {
     grid.positions()
         .filter(|&cell| {
             is_on_edge(cell)
                 || is_between_islands(grid, islands, cell)
-                || (is_open_sea(grid, islands, cell) && random.gen_bool(OPEN_SEA_PROBABILITY))
+                || (is_open_sea(grid, islands, cell) && random.random_bool(OPEN_SEA_PROBABILITY))
         })
         .collect()
 }

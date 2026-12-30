@@ -1,6 +1,6 @@
 # Changelog
 
-## Version 0.12.0 (not released)
+## Version 0.12.0 (2026-12-30)
 
 ### All crates
 
@@ -18,7 +18,8 @@
 
 - The type of the grid in `Generator` and `QueuedStatefulObserver` is `RegularGrid` by default, as in `GridData`: `Generator<Cartesian2D>` is the same type as `Generator<Cartesian2D, RegularGrid<Cartesian2D>>`. Code that names the grid still compiles
 - The generator chooses the next cell without looking at every cell, with each `CellSelectionHeuristic`. The time no longer grows with the square of the number of cells. For example, the rules of the example `pillars` fill a grid of 30 x 7 x 70 cells in 5 ms instead of 191 ms
-- With the same seed, the generator gives other results than in version 0.11. To keep a map, save the generated grid instead of its seed. On the example `canyon`, the generation fails as often as before
+- With the same seed, the generator gives other results than in version 0.11, because of the new version of `rand` and the new choice of the next cell. To keep a map, save the generated grid instead of its seed. On the example `canyon`, the generation fails as often as before
+- Updated `rand` to 0.10, `thiserror` to 2 and `ndarray` to 0.17. A web build now needs the feature `wasm_js` of `getrandom` 0.4, instead of the feature `js` of `getrandom` 0.2. The feature `egui-edit` of `bevy_ghx_proc_gen`, which is on by default, already turns it on
 
 ##### Fixed
 
